@@ -112,10 +112,11 @@
   # k3s.leaderElection = { leaseDuration = "60s"; renewDeadline = "40s"; }; # slow master disk
   # k3s.stableNodePasswords = true;  # reinstalled workers rejoin (new clusters only)
 
-  # Single sign-on (OIDC) at https://auth.<domain>, VPN-only. On the VPN you're
-  # signed in automatically (by your VPN address), in the catalog's apps that
-  # have it (Nextcloud, Forgejo, ...) and in any app you register in
-  # sso.clients. See docs/sso.md.
+  # Single sign-on (OIDC) at https://auth.<domain>: Authelia by default (your
+  # own password and a second factor), in the catalog's apps that have it
+  # (Nextcloud, Forgejo, ...) and in any app you register in sso.clients.
+  # Set `provider = "dex";` for zero-click login over the VPN instead (no
+  # password, Kubernetes only). See docs/sso.md.
   sso = {
     enable = false;
     clients = [ ];

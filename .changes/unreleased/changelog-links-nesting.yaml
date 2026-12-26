@@ -1,0 +1,7 @@
+kind: Under the hood
+body: |-
+  **Released changelog history links to github.com/nixlab-sh/nixlab too**
+  (its old copy-paste install commands pointed at the pre-move path, which
+  only worked through GitHub's redirect), and a new
+  `changelog-fragment-nesting` check fails a fragment whose nested list
+  items would render as separate top-level bullets in the release notes.

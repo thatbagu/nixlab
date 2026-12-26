@@ -2,6 +2,9 @@
 # interface, so the rest of nixlab asks the selected engine instead of
 # checking which one it is:
 #   name             what it's called in messages
+#   tier             "core" (gitops.engine's default; exactly one) or
+#                    "standard" (docs/catalog-entries.md, "Catalog
+#                    tiers"). New engines default to "standard"
 #   module           the nixidy module for the controller (self-gated)
 #   protect          obj -> annotations keeping the controller from deleting
 #                    it (PVCs, CRDs, namespaces)
@@ -40,6 +43,7 @@ rec {
   ) (lib.attrNames engines);
   interface = [
     "name"
+    "tier"
     "module"
     "protect"
     "bootstrap"

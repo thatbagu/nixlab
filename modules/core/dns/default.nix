@@ -26,7 +26,9 @@
 # A new provider is a folder in providers/ with its contract.nix (the
 # `kubernetes` and `native` fields below), its entry in `providers`, the
 # dns.provider value (options.nix) and its kubernetes.nix and native.nix
-# deployments.
+# deployments: each a module of the top-level evaluation, contributing to
+# nixlab.modules.nixidy.dns and nixlab.modules.nixos.dns (topLevelModules
+# below picks them up).
 #
 # Every implementation provides (a test checks each does):
 #   name               what it's called in messages
@@ -57,6 +59,11 @@
 #                       for Blocky (it has no support for it) - what docs/
 #                       status read instead of hardcoding which provider that
 #                       is
+#   tier               "core" (the lab's default provider; exactly one) or
+#                       "standard" (docs/catalog-entries.md, "Core provider tiers";
+#                       the Apps page's Built-in cards, lib/build/
+#                       catalog-site.nix). New providers default to
+#                       "standard"
 #   adminSecret        derived -> the Secret with its admin password
 #                      ({ namespace; name; key; value; }), or null
 #   externalDns        derived -> net (nixlab.net, its caller's own: see
@@ -99,29 +106,40 @@ rec {
   };
   # Every provider is a folder here (providers/<provider>/), its contract.nix
   # the interface: no hand list to keep in sync with providers/.
-  # nixosModules and kubernetesModules below derive their native.nix and
-  # kubernetes.nix imports from this same listing.
+  # topLevelModules below derives its native.nix and kubernetes.nix from
+  # this same listing.
   providers = lib.genAttrs (lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
   )) (p: import (./providers + "/${p}/contract.nix") { inherit lib; });
-  # Every provider's own NixOS module (native.nix) and nixidy module
-  # (kubernetes.nix), providers/'s own lexical order: the whole DNS aspect
-  # for one evaluation, from here, so modules/nixos/base/node.nix and
-  # modules/k8s/nixidy.nix each need one line to import it, instead of
-  # re-deriving this same providers/ listing themselves (docs/architecture-
-  # direction.md, "One folder per feature").
-  nixosModules = lib.concatMap (
-    p:
-    lib.optional (builtins.pathExists (./providers + "/${p}/native.nix")) (
-      ./providers + "/${p}/native.nix"
-    )
-  ) (lib.attrNames providers);
-  kubernetesModules = lib.concatMap (
-    p:
-    lib.optional (builtins.pathExists (./providers + "/${p}/kubernetes.nix")) (
-      ./providers + "/${p}/kubernetes.nix"
-    )
-  ) (lib.attrNames providers);
+  # The whole DNS aspect as modules of nixlab's top-level evaluation
+  # (modules/top-level.nix; docs/architecture-direction.md, step F): its
+  # settings (options.nix: nixlab.modules.vars.dns), then every provider's
+  # NixOS module (native.nix: nixlab.modules.nixos.dns) and nixidy module
+  # (kubernetes.nix: nixlab.modules.nixidy.dns), providers/'s own lexical
+  # order, then records/ - the order each class's merged module imports
+  # them in. Nothing
+  # else imports these files: node.nix, nixidy.nix and
+  # modules/vars/options.nix each import their class's collected modules,
+  # whichever features they come from.
+  topLevelModules =
+    let
+      filesNamed =
+        file:
+        lib.concatMap (
+          p:
+          lib.optional (builtins.pathExists (./providers + "/${p}/${file}")) (./providers + "/${p}/${file}")
+        ) (lib.attrNames providers);
+    in
+    [ ./options.nix ]
+    ++ filesNamed "native.nix"
+    ++ filesNamed "kubernetes.nix"
+    # Where names reach DNS servers outside the lab's own: ExternalDNS
+    # (Pi-hole's records, Cloudflare's) and Cloudflare DDNS, nixidy modules
+    # too (nixlab.modules.nixidy.dns).
+    ++ [
+      ./records/externaldns.nix
+      ./records/ddns.nix
+    ];
   # Every provider on every runtime: pihole-kubernetes, pihole-native, ...
   implementations = lib.concatMapAttrs (
     provider: p:
@@ -137,6 +155,7 @@ rec {
             overrides
             adminSecret
             dnssec
+            tier
             ;
         }
       )
@@ -156,6 +175,7 @@ rec {
     "vpnOnlyExtra"
     "overrides"
     "dnssec"
+    "tier"
     "adminSecret"
     "externalDns"
     "recordsCleanup"

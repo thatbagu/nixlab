@@ -15,6 +15,9 @@
   description = "Zero-click single sign-on over the VPN: vouches for a connected VPN user by address, no password of its own.";
   homepage = "https://dexidp.io/";
   icon = "kubernetes";
+  # standard (docs/catalog-entries.md, "Core provider tiers"): Authelia is SSO's
+  # core provider (and sso.provider's default).
+  tier = "standard";
   capabilities = {
     native = false;
     mfa = false;

@@ -310,7 +310,7 @@
       "__functor": "<function>"
     }
   },
-  "ssoProvider": "dex",
+  "ssoProvider": "authelia",
   "storageClass": "local-path",
   "tls": {
     "defaultIssuer": "letsencrypt-prod",

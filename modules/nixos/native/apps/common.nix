@@ -186,12 +186,27 @@ rec {
   # The apps now on Kubernetes whose native side is here: their node, or
   # (data on the NAS) the NAS node, which has it locally.
   nasNode = (nixlab.nodes.byRef userVars (nasCfg.node or null)).hostname or null;
-  retirees = lib.filter (
+  # Where a retiree's data now goes (modules/apps/handover script.nix's
+  # `handTo`): the switch to Kubernetes (its native place still this node,
+  # or the NAS node, which has it locally), or a native app moved to
+  # another native node - not the NAS (the same NFS data, wherever it's
+  # mounted, isn't a move: nothing to hand over). Null: not a retiree here.
+  handToOf =
     e:
-    backups
-    && e.runtime == "kubernetes"
-    && (if e.stateOn == "nas" then nasNode == hostname else e.node == hostname)
-  ) (lib.attrValues handovers);
+    if e.runtime == "kubernetes" then
+      (
+        if (if e.stateOn == "nas" then nasNode == hostname else e.node == hostname) then
+          "kubernetes"
+        else
+          null
+      )
+    else if e.stateOn != "nas" && e.node != hostname then
+      e.node
+    else
+      null;
+  retirees = lib.filter (e: e.handTo != null) (
+    map (e: e // { handTo = handToOf e; }) (lib.filter (e: backups) (lib.attrValues handovers))
+  );
   # Their NixOS modules' services (DynamicUser state is under
   # /var/lib/private), evaluated once each.
   retireeServices = lib.listToAttrs (

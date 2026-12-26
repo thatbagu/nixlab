@@ -180,7 +180,13 @@ in
       !(renders (mkTestLab {
         overrides = {
           vpn.enable = false;
-          sso.enable = true;
+          # Dex needs the VPN (its own requires, core/sso/providers/dex/
+          # contract.nix); Authelia (the default) doesn't, so this is
+          # pinned to the provider this combination is broken for.
+          sso = {
+            enable = true;
+            provider = "dex";
+          };
         };
       }))
     ) "the render refuses a broken combination")
@@ -188,7 +194,10 @@ in
       (mkTestLab {
         overrides = {
           vpn.enable = false;
-          sso.enable = true;
+          sso = {
+            enable = true;
+            provider = "dex";
+          };
         };
       }).nixosConfigurations.tmaster.config
     ) "the nodes refuse a broken combination")
@@ -486,7 +495,11 @@ in
     )
     (is (
       (k8sVars {
-        sso.enable = true;
+        # Dex needs the VPN; Authelia (the default) doesn't.
+        sso = {
+          enable = true;
+          provider = "dex";
+        };
         vpn.enable = false;
       }).errors == [ "sso.enable needs vpn.enable = true" ]
     ) "single sign-on without the VPN is reported")

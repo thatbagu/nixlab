@@ -12,6 +12,10 @@
   description = "k3s' built-in pod network (VXLAN), with MetalLB giving services fixed LAN addresses.";
   homepage = "https://github.com/flannel-io/flannel";
   icon = "coreos";
+  # core (docs/catalog-entries.md, "Core provider tiers"): network.stack's
+  # default. A test checks exactly one network stack is core
+  # (tests/unit/gitops.nix).
+  tier = "core";
 
   # MetalLB replaces k3s' service load balancer when it's on.
   k3sDisable = layers: lib.optional layers.metallb "servicelb";

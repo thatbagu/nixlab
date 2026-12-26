@@ -43,6 +43,20 @@ These are built and tested on `main`, on their way to you:
 - **A dashboard.** One page linking to all your apps.
 - **More apps people ask for.** Budgeting, recipes, an RSS reader, bookmarks, PDF tools, notes, books, retro games, and automation.
 
+#### What's coming to the catalog
+
+Roughly in this order, picked from real usage data (self-hosting surveys and other catalogs' most-deployed apps):
+
+- **Documents and file sync.** Paperless-ngx, Syncthing.
+- **A media stack, and Plex.** Sonarr, Radarr, Lidarr, Prowlarr, Bazarr, a request tool, a download client, and Plex as an alternative to Jellyfin.
+- **A dashboard,** generated from the catalog.
+- **Budgeting, recipes, bookmarks, notes and more.** Actual Budget, Mealie, an RSS reader, bookmarking, PDF tools, a notes app, an ebook or ROM library, and workflow automation.
+- **Local AI.** Ollama and Open WebUI.
+- **Game servers,** starting with Minecraft.
+- **The fediverse, and nixlab's own chat room.** GoToSocial, Lemmy, Mastodon, PeerTube and more, plus a Matrix chat room for the community.
+
+Many of the simpler apps on this list are good first contributions: one container, no runtime switching to design. Open ones are labelled [`good first issue`](https://github.com/nixlab-sh/nixlab/labels/good%20first%20issue). Don't see the app you want? [Request it](https://github.com/nixlab-sh/nixlab/issues/new?template=request-app.yml).
+
 ### Developer tools
 
 - **Run your own CI, a container registry and a Nix package cache.** Plus VS Code in the browser, error tracking, and analytics for your own apps.
@@ -61,6 +75,16 @@ These are built and tested on `main`, on their way to you:
 - **Changing big decisions after install.** Storage (including an existing NAS for your apps' data), the size of your lab, and its network, switchable with your data kept.
 - **Independence from GitHub.** Your lab's code, checks and updates hosted on the lab itself, with GitHub as an optional mirror.
 - **nixlab for everyone.** A guided installer (on Windows too) and simpler day-to-day tools, for people who don't use a terminal. Once the base is stable.
+
+## Road to 1.0
+
+nixlab stays 0.x, where a release may still rename settings, until all of these are true:
+
+- **Stable settings and catalog format.** `vars.nix` and the catalog entry format stop changing shape, and any later rename comes with `nixlab doctor --fix` or written migration steps.
+- **Proven on real hardware.** Both ways to run (one box without Kubernetes, and a cluster) validated on real machines: the maintainer's and a few outside labs.
+- **Verified images.** Container images checked against their signatures (cosign) before they run.
+- **Grow and shrink without reinstalling.** One machine becomes a cluster, and a cluster becomes one machine, with every app's data carried along.
+- **Launched, and listened to.** The public launch has happened, and the first round of outside feedback is addressed.
 
 ## Always
 

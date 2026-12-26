@@ -242,6 +242,12 @@ Every app should end up `Synced` and `Healthy` within a few minutes; [Longhorn](
 
 Then: more nodes ([Adding Nodes](./adding-nodes.md)), VPN users (`nixlab add-wg-user alice`), and apps ([after the wizard](#after-the-wizard) lists them).
 
+## Using a coding agent
+
+Your lab's repo (from `nix flake init -t` / `nixlab start` / `sh nixlab.sh new`) carries an `AGENTS.md` (and a `CLAUDE.md` pointing to it): your lab's layout, the edit → `nixlab render` / `nix flake check` → commit → push workflow, and a "never without asking" list for the commands that wipe a disk or a machine, delete data, or touch secrets. Point your coding agent at it, or just work in the repo: it reads `AGENTS.md` on its own.
+
+For an agent working on nixlab itself, or answering questions about it: <https://nixlab.sh/llms.txt> is this documentation as one file of links (<https://nixlab.sh/llms-full.txt>: every page, concatenated); every docs page is also plain markdown at its own address (e.g. `https://nixlab.sh/docs/getting-started.md`).
+
 ## What's next
 
 - **[Day to Day](./everyday.md):** checking on the lab, deploying changes, the common tasks.

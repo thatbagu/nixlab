@@ -20,6 +20,9 @@ rec {
   homepage = "https://0xerr0r.github.io/blocky/";
   # homarr-labs/dashboard-icons' svg/blocky.svg (pins/default.nix icons).
   icon = "blocky";
+  # standard (docs/catalog-entries.md, "Core provider tiers"): Pi-hole is DNS's
+  # core provider.
+  tier = "standard";
   # (No Helm chart, no admin password.)
   overrides = [ ];
   adminSecret = _: null;

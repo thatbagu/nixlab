@@ -407,15 +407,25 @@ let
       message = "Longhorn deletes its old backups itself";
     };
     sso-needs-vpn = {
+      # Dex needs the VPN (its own requires); Authelia (sso.provider's
+      # default) doesn't, so this is pinned to the provider this is
+      # broken for.
       args.overrides = {
-        sso.enable = true;
+        sso = {
+          enable = true;
+          provider = "dex";
+        };
         vpn.enable = false;
       };
       message = "sso.enable needs vpn.enable = true";
     };
     sso-needs-certmanager = {
+      # Dex needs certManager too (its own requires); Authelia doesn't.
       args.overrides = {
-        sso.enable = true;
+        sso = {
+          enable = true;
+          provider = "dex";
+        };
         certManager.enable = false;
       };
       message = "sso.enable needs certManager.enable = true";

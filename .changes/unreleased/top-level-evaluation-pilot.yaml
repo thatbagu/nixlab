@@ -1,0 +1,17 @@
+kind: Under the hood
+body: |-
+  **DNS is the first feature on nixlab's top-level evaluation** (the
+  dendritic pattern by @mightyiam, step F of
+  `docs/architecture-direction.md`): every DNS file is a module of one
+  top-level evaluation (`modules/top-level.nix`), contributing its
+  settings, NixOS and nixidy modules as deferred modules under
+  `nixlab.modules.<class>.dns`, and each node's NixOS system, the nixidy
+  render and the settings evaluation import those collected modules
+  instead of naming DNS's files. Nothing you write or deploy changes:
+    - DNS's modules read the lab (settings, the shared library, the
+      render) from the top-level configuration, through their own
+      `nixlab.top` option, instead of module arguments threaded in
+      through `specialArgs` (35 of the 36 they read; the settings'
+      last one goes when the settings evaluation moves in too);
+    - the other features stay wired the old way for now, behind a
+      documented bridge, and move one pull request each.

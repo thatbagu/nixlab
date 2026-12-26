@@ -53,7 +53,7 @@ Every lab runs these already: a swappable provider of a core service (its own se
 | [Longhorn](https://longhorn.io/) | Replicated storage for every volume: a node dies, the volume is still there. | Turned on with `storage.enable`. |
 | [MetalLB](https://metallb.io/) | Gives services (the gateway, Pi-hole, the VPN) a fixed LAN address, announced by L2. | Turned on with `metallb.enable`. |
 | [Monitoring](https://grafana.com/) | Prometheus and Alertmanager on Kubernetes: the light flavor, or full (with Grafana). | Turned on with `monitoring.enable`. |
-| [VPN](https://www.wireguard.com/) | WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex. | Turned on with `vpn.enable`. |
+| [VPN](https://www.wireguard.com/) | WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex (sso.provider = "dex"). | Turned on with `vpn.enable`. |
 
 ### Single sign-on
 
@@ -96,7 +96,7 @@ The Tier column is each app's `meta.tier`: **popular** (full runtime switching -
 | `apps.<name>.exposure` | Who can reach it: `"public"` (anyone), `"lan"` (your LAN and the VPN), `"vpn"` (only VPN users, through the VPN: needs `vpn.enable`) or `"none"` (no route). Default: the app's own (the "Reached by" column below), or `"public"` for a host under one of `edge.domains`. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure). |
 | `apps.<name>.vpnGroups` | With `exposure = "vpn"`: only these VPN groups' users (`[ "family" ]`); default every VPN user. |
 | `apps.<name>.auth` | `true`: a login page in front ([vars.nix `auth`](./adding-charts.md#requiring-a-login)), on Kubernetes. For apps without a login of their own, reached only from a browser. |
-| `apps.<name>.sso` | For the apps with "yes" in the SSO column: with [single sign-on](./sso.md) (`sso.enable`), on Kubernetes, the app signs VPN users in through it, set up by nixlab (its client registered with Dex, its secret generated). On by default there; `false` turns it off. |
+| `apps.<name>.sso` | For the apps with "yes" in the SSO column: with [single sign-on](./sso.md) (`sso.enable`), on Kubernetes, the app signs VPN users in through the selected provider, set up by nixlab (its client registered, its secret generated). On by default there; `false` turns it off. |
 
 ### Changing anything else
 

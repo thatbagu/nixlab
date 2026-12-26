@@ -99,7 +99,11 @@ rec {
     }:
     let
       handed = lib.filter (v: v.native != null) (lib.attrValues volumes);
-      on = vars.kube && transport && !fresh && handed != [ ] && (node != null || stateOn == "nas");
+      # An entry without Kubernetes at all still needs one: moving a native
+      # app to another node (modules/nixos/native/apps/handover.nix) is the
+      # same retire/takeover, between two native places instead of native
+      # and Kubernetes.
+      on = transport && !fresh && handed != [ ] && (node != null || stateOn == "nas");
       errors = h.handoverErrors {
         who = name;
         handover = lib.filterAttrs (_: v: v != null) { inherit convert hooks; };
@@ -240,22 +244,28 @@ rec {
       command = [
         "/bin/sh"
         "-c"
-        (h.script {
-          inherit role settle deleteWait;
-          inherit (entry)
-            base
-            marker
-            oldRepo
-            keepOldData
-            ;
-          app = entry.name;
-          side = "kubernetes";
-          paths = kubePathsOf entry;
-          inherit (entry) kubeForm;
-          # Marked pending here, run by their own containers (hookContainer).
-          hooks = kubeHooksOf entry;
-          runHooks = false;
-        })
+        (h.script (
+          {
+            inherit role settle deleteWait;
+            inherit (entry)
+              base
+              marker
+              oldRepo
+              keepOldData
+              ;
+            app = entry.name;
+            side = "kubernetes";
+            paths = kubePathsOf entry;
+            inherit (entry) kubeForm;
+            # Marked pending here, run by their own containers (hookContainer).
+            hooks = kubeHooksOf entry;
+            runHooks = false;
+          }
+          # A retire always hands over to native (Kubernetes never retires
+          # to itself): its own place (h.placeOf), since more than one can
+          # be "native" now (moving a native app between nodes).
+          // lib.optionalAttrs (role == "retire") { handTo = h.placeOf entry; }
+        ))
       ];
       envFrom = [ { secretRef.name = secretName; } ];
       env = [

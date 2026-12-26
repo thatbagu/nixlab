@@ -1,0 +1,7 @@
+kind: Under the hood
+body: |-
+  **Pull requests no longer wait for a macOS runner:** the `portable` check
+  runs on Ubuntu for pull requests and on Ubuntu and macOS for `main` (and
+  by hand). GitHub's macOS runners were scarce enough that jobs got
+  cancelled while waiting, failing pull requests for no fault of theirs;
+  releases still wait for `main`'s CI, macOS included.

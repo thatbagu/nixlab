@@ -1,0 +1,6 @@
+kind: Docs
+body: |-
+  **Architecture Direction states where the rewrite really is:** every
+  platform feature lives in one folder (steps B-E), but the single
+  top-level evaluation the page describes, with no argument threading, is
+  still to come (a new step F, next), instead of step D being marked done.

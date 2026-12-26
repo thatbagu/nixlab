@@ -58,17 +58,17 @@ let
   );
   impls = coreDns.implementations;
 
-  # modules/core/dns/default.nix derives `providers`, `nixosModules` and
-  # `kubernetesModules` from providers/<p>/ folders (builtins.readDir):
-  # modules/nixos/base/node.nix and modules/k8s/nixidy.nix each just
-  # import those two lists (one line, no provider listing of their own).
-  # `filesOf` is the same readDir + pathExists pattern, parameterised over
-  # the directory and the filename, so it can be checked against
-  # providers/ itself (every real folder, proving nixosModules/
-  # kubernetesModules really are everything there) and against a fixture
-  # (a folder with only contract.nix) without ever risking a fake
-  # provider reaching the real one (and so dns.provider's enum,
-  # modules/vars/options.nix).
+  # modules/core/dns/default.nix derives `providers` and `topLevelModules`
+  # from providers/<p>/ folders (builtins.readDir): DNS is on nixlab's
+  # top-level evaluation (modules/top-level.nix; docs/architecture-
+  # direction.md, step F), so every provider's native.nix and
+  # kubernetes.nix is one of its modules, and nothing imports them by
+  # name. `filesOf` is the same readDir + pathExists pattern, parameterised
+  # over the directory and the filename, so it can be checked against
+  # providers/ itself (every real folder, proving topLevelModules really is
+  # everything there) and against a fixture (a folder with only
+  # contract.nix) without ever risking a fake provider reaching the real
+  # one (and so dns.provider's enum, modules/core/dns/options.nix).
   providersDir = ../../modules/core/dns/providers;
   providerFolders = lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir providersDir)
@@ -79,30 +79,80 @@ let
       p: lib.optional (builtins.pathExists (dir + "/${p}/${filename}")) (dir + "/${p}/${filename}")
     ) (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir)));
   providerImportChecks = [
-    (is (coreDns.nixosModules == filesOf providersDir "native.nix")
-      "modules/core/dns/default.nix's nixosModules is exactly providers/*/native.nix, in providers/'s own order"
-    )
-    (is (coreDns.kubernetesModules == filesOf providersDir "kubernetes.nix")
-      "modules/core/dns/default.nix's kubernetesModules is exactly providers/*/kubernetes.nix, in providers/'s own order"
+    (is
+      (
+        coreDns.topLevelModules == [ ../../modules/core/dns/options.nix ]
+        ++ filesOf providersDir "native.nix"
+        ++ filesOf providersDir "kubernetes.nix"
+        ++ [
+          ../../modules/core/dns/records/externaldns.nix
+          ../../modules/core/dns/records/ddns.nix
+        ]
+      )
+      "modules/core/dns/default.nix's topLevelModules is exactly options.nix, then providers/*/native.nix, then providers/*/kubernetes.nix (in providers/'s own order), then records/"
     )
   ]
-  ++ lib.concatMap (
+  ++ map (
     p:
-    [
-      (is (coreDns.providers ? ${p})
-        "DNS provider folder providers/${p}/ (contract.nix): imported in modules/core/dns/default.nix's providers"
-      )
-    ]
-    ++ lib.optional (builtins.pathExists (providersDir + "/${p}/native.nix")) (
-      is (lib.elem (providersDir + "/${p}/native.nix")
-        coreDns.nixosModules
-      ) "providers/${p}/native.nix: in nixosModules (modules/nixos/base/node.nix imports it from there)"
-    )
-    ++ lib.optional (builtins.pathExists (providersDir + "/${p}/kubernetes.nix")) (
-      is (lib.elem (providersDir + "/${p}/kubernetes.nix") coreDns.kubernetesModules)
-        "providers/${p}/kubernetes.nix: in kubernetesModules (modules/k8s/nixidy.nix imports it from there)"
-    )
+    is (coreDns.providers ? ${p})
+      "DNS provider folder providers/${p}/ (contract.nix): imported in modules/core/dns/default.nix's providers"
   ) providerFolders;
+
+  # DNS's lower-level modules reach the lab only through the top-level
+  # evaluation (step F's pilot): its settings, NixOS and nixidy modules are
+  # nixlab.modules.{vars,nixos,nixidy}.dns there, and none of the files
+  # that used to import them by name (modules/nixos/base/node.nix,
+  # modules/k8s/nixidy.nix, modules/vars/options.nix) does any more - so
+  # removing them from the top-level evaluation would remove them
+  # everywhere, not leave a second way in.
+  top = (import ../../modules/core { inherit lib; }).top.config.nixlab;
+  underDns = p: builtins.isPath p && lib.hasPrefix (toString ../../modules/core/dns) (toString p);
+  nodeImports =
+    (import ../../modules/nixos/base/node.nix {
+      inherit lib;
+      hostname = null;
+      userVars = null;
+      nodeVars = null;
+    }).imports;
+  nixidyImports =
+    (import ../../modules/k8s/nixidy.nix {
+      inherit lib;
+      vars = null;
+      config = { };
+      appsDir = null;
+      nixlab = {
+        modulesIn = import ../../lib/helpers/modules-in.nix { inherit lib; };
+        core = import ../../modules/core { inherit lib; };
+        unfinished = [ ];
+        catalogApps.modules = [ ];
+      };
+    }).imports;
+  topLevelChecks =
+    map
+      (
+        class:
+        is (
+          top.modules.${class} ? dns
+        ) "the top-level evaluation has DNS's ${class} modules (nixlab.modules.${class}.dns)"
+      )
+      [
+        "vars"
+        "nixos"
+        "nixidy"
+      ]
+    ++ [
+      (is (!lib.any underDns nodeImports)
+        "modules/nixos/base/node.nix imports nothing from modules/core/dns/ (DNS's NixOS modules come only through the top-level evaluation)"
+      )
+      (is (!lib.any underDns nixidyImports)
+        "modules/k8s/nixidy.nix imports nothing from modules/core/dns/ (DNS's nixidy modules come only through the top-level evaluation)"
+      )
+      (is (
+        !lib.hasInfix "core/dns" (builtins.readFile ../../modules/nixos/base/node.nix)
+        && !lib.hasInfix "core/dns" (builtins.readFile ../../modules/k8s/nixidy.nix)
+        && !lib.hasInfix "../core/dns/options.nix" (builtins.readFile ../../modules/vars/options.nix)
+      ) "node.nix, nixidy.nix and modules/vars/options.nix don't name DNS's files")
+    ];
 
   # A provider folder with only contract.nix (no native.nix or
   # kubernetes.nix yet): fixtures/dns-provider-contract-only/onlycontract/
@@ -719,6 +769,22 @@ in
       (is (lib.all (impl: lib.all (f: impl ? ${f}) coreDns.interface) (
         lib.attrValues impls
       )) "every DNS implementation provides the whole interface (core/dns/default.nix)")
+      (is (lib.all
+        (
+          p:
+          lib.elem p.tier [
+            "core"
+            "standard"
+          ]
+        )
+        (lib.attrValues coreDns.providers)
+      ) "every DNS provider's tier is \"core\" or \"standard\" (core/dns/providers/<p>/contract.nix)")
+      (is (
+        lib.count (p: p.tier == "core") (lib.attrValues coreDns.providers) == 1
+      ) "exactly one DNS provider is core")
+      (is (
+        coreDns.providers.pihole.tier == "core"
+      ) "Pi-hole is DNS's core provider (dns.provider's default)")
       (is (
         lib.attrNames impls == lib.sort lib.lessThan (
           lib.concatMap (p: map (r: "${p}-${r}") (lib.attrNames coreDns.runtimes)) (
@@ -858,6 +924,7 @@ in
     ]
     ++ lib.concatLists (lib.mapAttrsToList parity pairs)
     ++ providerImportChecks
+    ++ topLevelChecks
     ++ contractOnlyChecks
   );
 }

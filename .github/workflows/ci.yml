@@ -422,7 +422,7 @@ jobs:
     # time): the matrix below falls back to changes' own (unfiltered, in
     # that case) groups whenever plan_merge's output isn't there.
     if: always() && needs.changes.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && startsWith(matrix.group, 'quick-') && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
     # Purging superseded caches (cache-nix-action, below) deletes them
     # through the API: that takes actions: write.
     permissions:
@@ -447,8 +447,9 @@ jobs:
       # downloads by push-downloads, but a VM test's result is just its log,
       # so what it was built from isn't. (Fewer caches also compete for
       # GitHub's 10 GB per repo.)
-      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
-        if: startsWith(matrix.group, 'vm-')
+      # Not on a self-hosted runner: it has its own /nix store.
+      - if: runner.environment == 'github-hosted' && startsWith(matrix.group, 'vm-')
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
           primary-key: nix-${{ matrix.group }}-${{ hashFiles('flake.lock', '**/*.nix', 'tests/**', 'apps/**') }}
           restore-prefixes-first-match: nix-${{ matrix.group }}-
@@ -487,8 +488,11 @@ jobs:
         run: |
           [ -n "$CACHIX_AUTH_TOKEN" ] || { echo "No CACHIX_AUTH_TOKEN; not pushing."; exit 0; }
           [ ! -s passed.txt ] || cachix push thatbagu0nixlab < passed.txt
+      # Not from a self-hosted runner: its /nix/store also holds whatever
+      # that machine's own lab fetched, which has no business in the public
+      # cache.
       - name: Push chart and image downloads to the binary cache
-        if: always()
+        if: always() && runner.environment == 'github-hosted'
         uses: ./.github/actions/push-downloads
         with:
           token: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -500,7 +504,7 @@ jobs:
   # (tools/ci/build-site.sh: the landing pages and mdBook's docs, checked
   # offline with lychee).
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -541,8 +545,13 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
+      # macOS on main (and by hand), not on every pull request: GitHub's
+      # macOS runners are scarce, and a job that waits too long for one is
+      # cancelled, failing ci-ok for no fault of the change. Releases wait
+      # for main's CI, so a pull request that breaks macOS is still caught
+      # before it ships.
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     name: portable (${{ matrix.os }})
     steps:

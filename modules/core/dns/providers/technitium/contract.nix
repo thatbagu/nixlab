@@ -28,6 +28,9 @@ rec {
   homepage = "https://technitium.com/dns/";
   # homarr-labs/dashboard-icons' svg/technitium.svg (pins/default.nix icons).
   icon = "technitium";
+  # standard (docs/catalog-entries.md, "Core provider tiers"): Pi-hole is DNS's
+  # core provider.
+  tier = "standard";
   # (No Helm chart, no overrides.<app> of its own.)
   overrides = [ ];
   # dns.dnssec maps to its own dnssecValidation (`settings` and

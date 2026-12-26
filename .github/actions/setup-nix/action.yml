@@ -8,7 +8,11 @@ description: Nix, with nixlab's binary cache (read-only)
 runs:
   using: composite
   steps:
-    - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
+    # A self-hosted runner (one of the maintainer's NixOS machines, while
+    # GitHub's own runners are short: vars.SELF_HOSTED) already has Nix,
+    # with /etc/nix read-only: installing it again would fail.
+    - if: runner.environment == 'github-hosted'
+      uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
       # Nix's own downloads (substitutes, flake inputs) retried in place: a
       # hung connection gives up after 10 s and is tried again, up to 10
       # times. Charts and images download inside builds (helm, skopeo), so

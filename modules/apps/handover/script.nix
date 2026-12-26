@@ -70,6 +70,20 @@ rec {
       hookPoint ? null,
       # Its form on Kubernetes (the hooks' FROM and TO).
       kubeForm ? switches.forms.image,
+      # The marker's own identity: by default the runtime (native/
+      # kubernetes, as a plain switch between them always has it); a
+      # specific native place (placeOf: a node, or "nas"), to tell one
+      # native place from another when more than one can be "native"
+      # (moving an app between native nodes) without changing anything
+      # for a plain switch. `side`/`other` stay the runtime either way
+      # (the hooks' FROM/TO/DIRECTION, and the metrics' label, read those:
+      # a move between native nodes is still "native" on both ends, no
+      # conversion).
+      place ? side,
+      # Where a retire hands its data to, in `place`'s own terms (the
+      # taker's own `place`, once it's known): by default the other
+      # runtime (switches.otherSide), as a plain switch always does.
+      handTo ? switches.otherSide side,
     }:
     let
       other = if side == "native" then "kubernetes" else "native";
@@ -186,7 +200,7 @@ rec {
         && has hookPoint;
     ''
       set -eu
-      app=${e app} side=${e side} other=${e other} role=${
+      app=${e app} side=${e side} other=${e other} place=${e place} handto=${e handTo} role=${
         e (if role == "hook" then lib.replaceStrings [ "_" ] [ "-" ] hookPoint else role)
       }
       base=${e base}
@@ -502,7 +516,7 @@ rec {
         ${
           opt (has "takeover_before") "mark takeover_before \"$m_id\"\n"
           + opt (has "takeover_after") "mark takeover_after \"$m_id\"\n"
-        }write_marker "$side" "$m_from" "$m_id" 1 "$m_snaps"
+        }write_marker "$place" "$m_from" "$m_id" 1 "$m_snaps"
         finish
         report restored "$m_id"
         say "restored handover $m_id"
@@ -514,7 +528,7 @@ rec {
       # written is a failed run (nixlab_handover_failed, a retry file): the
       # next run writes it.
       present() {
-        if write_marker "$side" "$side" "$(date -u +%Y%m%dT%H%M%SZ)-$side" 1 ""; then return 0; fi
+        if write_marker "$place" "$place" "$(date -u +%Y%m%dT%H%M%SZ)-$place" 1 ""; then return 0; fi
         say "FAILED: can't write the handover marker (it says where the data lives): starting with the data here, the next run writes it"
         failed=1
         if [ -n "$status_dir" ]; then
@@ -543,14 +557,14 @@ rec {
         read_marker || mrc=$?
         classify
         act="" why=""
-        if [ "$mrc" = 0 ] && [ "$m_side" = "$side" ] && [ "$m_taken" != 1 ]; then
+        if [ "$mrc" = 0 ] && [ "$m_side" = "$place" ] && [ "$m_taken" != 1 ]; then
           if [ "$live" = 1 ]; then act=conflict; else act=restore; fi
-        # This side handed it over and it was never taken: keep it here.
-        elif [ "$mrc" = 0 ] && [ "$m_side" = "$other" ] && [ "$m_taken" != 1 ] && [ "$stamped" = 1 ] && [ "$stamp_id" = "$m_id" ]; then
+        # This place handed it over and it was never taken: keep it here.
+        elif [ "$mrc" = 0 ] && [ "$m_side" != "$place" ] && [ "$m_taken" != 1 ] && [ "$stamped" = 1 ] && [ "$stamp_id" = "$m_id" ]; then
           act=reclaim
         elif [ "$live" = 1 ]; then
-          if [ "$mrc" = 0 ] && [ "$m_side" = "$other" ]; then act=older; else act=here; fi
-        elif [ "$mrc" = 0 ] && [ "$m_side" = "$side" ]; then
+          if [ "$mrc" = 0 ] && [ "$m_side" != "$place" ]; then act=older; else act=here; fi
+        elif [ "$mrc" = 0 ] && [ "$m_side" = "$place" ]; then
           act=taken
         # Empty here: is the app's data somewhere else?
         elif [ "$mrc" = 0 ]; then
@@ -583,7 +597,7 @@ rec {
 
       explain() {
         case $1 in
-          retire-pending) echo "the marker says its data is on $other, which hasn't handed it over yet" ;;
+          retire-pending) echo "the marker says its data is on $m_side, which hasn't handed it over yet" ;;
           marker-unreadable) echo "the handover marker can't be read (S3 unreachable, or wrong keys?)" ;;
           backups-without-marker) echo "it has backups but no marker: its data is likely on $other" ;;
           backups-unreadable) echo "its backups can't be read (S3 unreachable, or wrong keys?)" ;;
@@ -610,16 +624,16 @@ rec {
             reclaim)
               # The marker first, then the stamps go: if it can't be
               # written, the next run reclaims again.
-              write_marker "$side" "$side" "$m_id" 1 ""
+              write_marker "$place" "$place" "$m_id" 1 ""
               finish
               report reclaimed "$m_id"
-              say "handover $m_id to $other was never taken: keeping the data here"
+              say "handover $m_id to $m_side was never taken: keeping the data here"
               return 0
               ;;
             older)
               conflict=1 waiting=0
               report conflict "$m_id"
-              say "CONFLICT: its data was handed over to $other ($m_id), but this side has data of its own, older than that: not starting on it. Keep the newer data: empty these paths (the other side hands it over). Keep these: delete the marker repository $marker. (docs: Switching an app between Kubernetes and native)"
+              say "CONFLICT: its data was handed over to $m_side ($m_id), but this side has data of its own, older than that: not starting on it. Keep the newer data: empty these paths (the other side hands it over). Keep these: delete the marker repository $marker. (docs: Switching an app between Kubernetes and native)"
               exit 3
               ;;
             here)
@@ -667,7 +681,7 @@ rec {
         while :; do
           mrc=0
           read_marker || mrc=$?
-          if [ "$mrc" = 0 ] && [ "$m_id" = "$stamp_id" ] && [ "$m_side" = "$other" ] && [ "$m_taken" = 1 ]; then
+          if [ "$mrc" = 0 ] && [ "$m_id" = "$stamp_id" ] && [ "$m_side" != "$place" ] && [ "$m_taken" = 1 ]; then
             while IFS='|' read -r dir repo owner excl conv; do
               if [ -n "$dir" ] && [ -e "$dir/$stampfile" ]; then wipe "$dir" all; rm -f "$dir/$stampfile"; fi
             done <<EOF
@@ -689,7 +703,7 @@ rec {
           report ok "''${stamp_id:-nothing here}"
           return 0
         fi
-        id="$(date -u +%Y%m%dT%H%M%SZ)-$side"
+        id="$(date -u +%Y%m%dT%H%M%SZ)-$place"
         snaps=""${opt (here "retire_before") "\nhook_retire_before \"\""}
         while IFS='|' read -r dir repo owner excl conv; do
           [ -n "$dir" ] || continue${opt (hooks' != { }) "\n  rm -f \"$dir\"/.nixlab-hook-*"}
@@ -709,7 +723,7 @@ rec {
         done <<EOF
       $paths
       EOF
-        write_marker "$other" "$side" "$id" 0 "$snaps"
+        write_marker "$handto" "$place" "$id" 0 "$snaps"
         while IFS='|' read -r dir repo owner excl conv; do
           if [ -n "$dir" ] && [ -d "$dir" ]; then
             rm -rf "$dir/.nixlab-convert"
@@ -720,7 +734,7 @@ rec {
       EOF
         stamp_id=$id
         report retired "$id"
-        say "handed over to $other: $id"${opt (here "retire_after") "\npending retire_after"}
+        say "handed over to $handto: $id"${opt (here "retire_after") "\npending retire_after"}
         if [ "$keep" = 0 ]; then drop_taken; fi
       }
 
