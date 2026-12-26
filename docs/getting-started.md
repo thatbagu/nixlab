@@ -11,9 +11,11 @@ Not sure yet whether you want one machine or several, Kubernetes or not, Cloudfl
 ## Try it
 
 ```
-curl -fsSLO https://raw.githubusercontent.com/nixlab-sh/nixlab/main/tools/nixlab.sh
+curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh
 sh nixlab.sh try
 ```
+
+The same `nixlab.sh` as [the guided way](#the-guided-way-nixlab-start), from the latest release: see [Verifying downloads](#verifying-downloads) to check it.
 
 A whole lab, on your own machine, a couple of minutes, nothing installed for real: nixlab's own demo lab as a VM, with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3 -- no GitHub account, no real cloud, nothing on your network, and your disk is never touched. Then a short guided tour: one line adds an app, nothing drifts, the runtime switch with data, restore from a backup, and a typed config catching a typo. **Needs KVM** (Linux) **or macOS 15+ on an Apple M3 chip or newer** (its own Lima VM). See **[Try it](./try.md)** for what it needs, what it downloads, every chapter, and how to stop and clean up.
 
@@ -61,7 +63,7 @@ sh nixlab.sh start
 
 It walks you through, one step at a time, asking only what it can't find out by itself. Enter accepts the suggestion in brackets; Ctrl-C stops; running it again skips what's already done.
 
-<details><summary>Verifying downloads</summary>
+<details id="verifying-downloads"><summary>Verifying downloads</summary>
 
 Every release's `nixlab.sh` has a checksum, and a [build provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) proving GitHub's release workflow built it from this repository, not somewhere else:
 

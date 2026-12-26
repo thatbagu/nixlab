@@ -1,0 +1,18 @@
+kind: Docs
+body: |-
+  **The landing page and README, reworked around starting small.** They
+  now lead with one box without Kubernetes and growing into a cluster
+  later, with your apps and their data:
+    - **Two ways to run, stated once:** the overlapping cards are one
+      section, and the freed card is restoring one app from its own
+      backup (`nixlab restore <app>`).
+    - **Already self-hosting?** is its own short block for Docker
+      Compose, Proxmox and Unraid users, linking the Moving to nixlab
+      guides (`nixlab.composeApp`, `nixlab import data`).
+    - **Try it downloads the release's `nixlab.sh`** (landing page,
+      Getting Started, Try it), the same as the quick start, not
+      `main`'s, with a link to Verifying downloads.
+    - **A new How It Compares page:** Docker Compose and Portainer,
+      Umbrel and CasaOS, Clan and colmena, Talos and cluster-template,
+      plus where nixlab is weaker; the README's comparison table moved
+      there.

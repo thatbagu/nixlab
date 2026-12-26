@@ -3,6 +3,7 @@
 # Guide
 
 - [Choose Your Setup](./choosing.md)
+- [How It Compares](./comparison.md)
 - [Getting Started](./getting-started.md)
   - [Try it](./try.md)
   - [One Machine](./single-node.md)
