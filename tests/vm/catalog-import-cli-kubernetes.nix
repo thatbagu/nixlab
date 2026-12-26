@@ -184,6 +184,10 @@ mkVmTest {
         images = preloaded;
       })
     ];
+    # Preloaded images keep only their tag (no internet in the VM to
+    # resolve digests): the same as every other VM test with preloaded
+    # images (tests/vm/catalog-vaultwarden.nix, catalog-uptime-kuma.nix, ...).
+    modules.k8s.stripImageDigests = true;
     environment.systemPackages = [
       pkgs.curl
       importTool
