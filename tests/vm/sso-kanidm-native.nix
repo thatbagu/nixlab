@@ -46,7 +46,7 @@ let
   # /v1/auth's stepped login (Init2/Begin/Cred) is browser-internal and
   # unsupported for a direct client (kanidm/kanidm#3672, #4195 - its
   # maintainers point at the CLI or OAuth2 instead): alice's own login
-  # below drives `kanidm login` instead, the same package (pkgs.kanidm_1_10)
+  # below drives `kanidm login` instead, the same package (pkgs.kanidm_1_12)
   # and route (through Caddy, its real certificate) as everything else
   # here.
   kanidmCli = "kanidm --url https://${authHost} --ca ${rootCa}";
@@ -124,7 +124,7 @@ mkVmTest {
     environment.systemPackages = [
       pkgs.curl
       pkgs.jq
-      pkgs.kanidm_1_10
+      pkgs.kanidm_1_12
     ];
   };
 

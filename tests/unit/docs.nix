@@ -184,6 +184,7 @@ in
         "sso.clients"
         "sso.enable"
         "sso.provider"
+        "sso.requireMfa"
       ];
     in
     pkgs.runCommand "core-sso-options-self-contained" { } (

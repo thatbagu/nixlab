@@ -42,10 +42,11 @@ let
   instance = "main";
   # nixpkgs' own package has no default (its mkPackageOption: "Must be
   # set to an explicit version"; `pkgs.kanidm` alone throws, "removed"):
-  # the newest this nixpkgs pin has (flake.lock; pins/default.nix's
-  # kanidm-server image is newer, 1.12 - nixpkgs lags behind upstream's
-  # own releases here, same as any other versioned package).
-  package = pkgs.kanidm_1_10;
+  # the newest this nixpkgs pin has (flake.lock) - 1.12, matching
+  # pins/default.nix's kanidm-server image for once (nixpkgs usually lags
+  # upstream's own releases here, same as any other versioned package;
+  # kanidm_1_10 and kanidm_1_11 are both already end-of-life, removed).
+  package = pkgs.kanidm_1_12;
   stateDir = "/var/lib/kanidm-${instance}";
   tlsDir = "${stateDir}/tls";
   # nixpkgs' own db_path is read-only (always /var/lib/<dbStateDirectory>/
@@ -117,10 +118,10 @@ in
 
     # Its own (TLS) and nixpkgs' own database directory (db_path, read-
     # only: always /var/lib/<StateDirectory>, never this file's stateDir).
-    environment.persistence."/persist".directories = [
-      stateDir
-      "/var/lib/${dbStateDirectory}"
-    ];
+    nixlab.persist.directories = {
+      ${stateDir} = { };
+      "/var/lib/${dbStateDirectory}" = { };
+    };
 
     environment.etc."kanidm-${instance}/server.toml".text = lib.concatStrings (
       lib.mapAttrsToList (k: v: ''${k} = "${v}"${"\n"}'') (serverSettings // { db_path = dbPath; })

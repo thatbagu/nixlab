@@ -72,11 +72,11 @@ let
   # below) - so the OIDC subtest sends this as one instead of the cookie
   # jar it can't use there.
   authToken = "/tmp/alice-token";
-  # The CLI (nixpkgs' own kanidm_1_10, environment.systemPackages below -
-  # nixpkgs lags the pinned server image, same gap native.nix's own
-  # comment notes) against the real route a browser takes too - the
-  # gateway's own hostname and certificate, same as every curl call in
-  # this file (never 127.0.0.1, never skipping verification).
+  # The CLI (nixpkgs' own kanidm_1_12, environment.systemPackages below -
+  # native.nix's own comment on the package) against the real route a
+  # browser takes too - the gateway's own hostname and certificate, same
+  # as every curl call in this file (never 127.0.0.1, never skipping
+  # verification).
   kanidmCli = "kanidm --url https://${authHost} --ca /tmp/ca.crt";
   tokenCache = "$HOME/.cache/kanidm_tokens";
   # `kanidm login` never touches ${authJar} (its own session is a bearer
@@ -122,7 +122,7 @@ mkVmTest {
     environment.systemPackages = [
       pkgs.curl
       pkgs.jq
-      pkgs.kanidm_1_10
+      pkgs.kanidm_1_12
     ];
   };
 
