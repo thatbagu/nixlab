@@ -182,7 +182,7 @@ mkVmTest {
             redirect="https://${nextcloudHost}/index.php/apps/user_oidc/code"
             enc=$(jq -rn --arg v "$redirect" '$v|@uri')
             code=""
-            url="https://${authHost}/api/oidc/authorization?client_id=nextcloud&redirect_uri=$enc&response_type=code&scope=openid+profile+email&state=ncstate"
+            url="https://${authHost}/api/oidc/authorization?client_id=nextcloud&redirect_uri=$enc&response_type=code&scope=openid+profile+email&state=ncteststate"
             for _ in 1 2 3 4 5; do
               next=$(${curl "-b /tmp/jar -o /dev/null -w '%{redirect_url}'"} "$url")
               case "$next" in
