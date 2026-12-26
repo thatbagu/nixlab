@@ -78,3 +78,4 @@ The shares answer your LAN (`lan.subnet`) only. From outside, use the [VPN or Ta
 - **Reinstalling the node keeps the data:** the pool is on its own disks, and an existing pool is imported, never recreated.
 - **Replacing a failed disk** (the alert names the pool): `sudo zpool status tank` shows which one. Swap it, then `sudo zpool replace tank <old-disk-id> /dev/disk/by-id/<new-disk>` and update `pool.disks` in `vars.nix`.
 - **Adding or removing people:** edit `users` and `shares`, set a new person's password (`nixlab secrets set nas_password_<name>`), deploy. `nixlab secrets list` names the passwords nobody uses any more.
+- **Bringing in an app's existing data**, not just files for a share: see [Bringing Your Data](./importing-data.md).
