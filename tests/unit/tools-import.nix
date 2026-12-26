@@ -116,6 +116,7 @@ let
           loadPath = {
             dumps = "/var/lib/nextcloud-dumps";
             request = "/var/lib/nextcloud-dumps/restore";
+            dumpFile = "nextcloud.dump";
             native = {
               stop = [ "phpfpm-nextcloud.service" ];
               start = [ "phpfpm-nextcloud.service" ];
@@ -309,6 +310,16 @@ testLib.withFishLogin [ ] {
           grep -qF "postgres" out
           grep -qF "no --db-dump was given" out
           grep -qF "occ files:scan --all" out
+        '';
+      }
+      {
+        desc = "nextcloud with --db-dump (dry run): names the exact file its load path expects (meta.dbRestore.dumpFile), not --db-dump's own file name";
+        succeed = ''
+          echo fake-dump > ./mydump.whatever
+          nixlab-import data nextcloud ./src2 --db-dump ./mydump.whatever >out 2>&1 || { cat out; exit 1; }
+          grep -qF "postgres" out
+          grep -qF "/var/lib/nextcloud-dumps/nextcloud.dump" out
+          ! grep -qF "mydump.whatever" out
         '';
       }
     ];

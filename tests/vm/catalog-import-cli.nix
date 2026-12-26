@@ -8,7 +8,9 @@
 # logic (jq, staging, stop/clear/copy/chown/start) all runs unstubbed.
 # Native, file-only (Vaultwarden: its sqlite database is a plain file,
 # carried with its volume, so `nixlab import data` takes no --db-dump
-# here); a database app and Kubernetes are a follow-up (PLAN.md Phase M2).
+# here); a database app natively (tests/vm/catalog-import-cli-db.nix) and
+# a file-only app on Kubernetes (tests/vm/catalog-import-cli-kubernetes.nix)
+# are its siblings.
 {
   lib,
   pkgs,
