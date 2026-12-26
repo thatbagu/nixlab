@@ -179,18 +179,23 @@ mkVmTest {
               "[ -s ${native}/${marker} ]";
         }
         {
-          # Retried, not a bare succeed: the health check above answers
-          # once the app is listening at all, not once every route is
-          # registered (Immich's own admin-sign-up, behind its auth
-          # module, can still be a moment behind it) - no existing
-          # timeout raised, just this one step's own patience, where it
-          # had none.
+          # Retried (up to 3min), not a bare succeed: the health check
+          # above answers once the app is listening at all, not once
+          # every route is registered, nor once an entry's own async
+          # admin-creation unit (e.g. Immich's, Jellyfin's: polls the
+          # app itself before it can make one) has had its turn - no
+          # existing timeout raised, just this one step's own patience,
+          # where it had none.
           desc = "its own check";
+          # A subshell, not `if ...; then`: some of these (their own ''...''
+          # ends with a newline before the check's last line) would leave
+          # a bare `; then` on its own line - a syntax error - were this
+          # spliced straight into an if's condition.
           succeed = ''
-            for _ in $(seq 1 30); do
-              if ${check { inherit base native; }}; then
-                exit 0
-              fi
+            for _ in $(seq 1 90); do
+              (
+                ${check { inherit base native; }}
+              ) && exit 0
               sleep 2
             done
             exit 1
