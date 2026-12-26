@@ -70,6 +70,19 @@
 #                 behind its certificate (vpn, certManager); Authelia
 #                 needs neither (its users are data, its own TLS - the
 #                 native gateway's, or optional on Kubernetes)
+#   nativeProvisioningUnit
+#                 derived -> its native.nix's own provisioning systemd
+#                 unit, or null: the generic native oauth2-proxy
+#                 (modules/core/gateway/caddy, apps.<name>.auth without a
+#                 forward-auth endpoint of its own) waits on it before its
+#                 own first start, when it isn't null. Only a provider
+#                 whose OIDC discovery depends on a client already
+#                 existing there needs one (Kanidm's per-client issuer,
+#                 unlike Dex's and Authelia's single one: discovering
+#                 /oauth2/openid/<client_id>/.well-known/openid-
+#                 configuration 404s until that client is provisioned) -
+#                 null for Dex and Authelia, whose issuer never depends on
+#                 a client's own existence.
 #
 # OIDC clients (who an app is, to the provider) are never a provider's own
 # business: every catalog entry with `meta.sso` and the platform's own web
@@ -120,6 +133,7 @@ rec {
     "kubernetesModule"
     "nativeModule"
     "requires"
+    "nativeProvisioningUnit"
   ];
   # Every provider declares every one of these (a test checks it).
   capabilities = [

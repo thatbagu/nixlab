@@ -71,4 +71,11 @@ in
   # manager's on Kubernetes, self-generated natively), never a hard
   # requirement.
   requires = _: [ ];
+  # kanidm-provision.service (native.nix): the generic native oauth2-proxy
+  # (modules/core/gateway/caddy, Kanidm has no forward-auth of its own)
+  # waits on it before its first start - its own OIDC client (apps.<name>.
+  # auth's login) doesn't exist at Kanidm's per-client issuer
+  # (/oauth2/openid/<client_id>) until this unit provisions it, and
+  # discovery there 404s until it does.
+  nativeProvisioningUnit = _: "kanidm-provision.service";
 }

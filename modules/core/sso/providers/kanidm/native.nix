@@ -280,11 +280,13 @@ in
         # status ignores HTTP errors without -f, below) leaving every
         # account without any usable credential - the VM test's "alice
         # signs in" waited its own full timeout on exactly this before it
-        # was caught. This lab's own identities only ever get a password
-        # here (a passkey/TOTP stays theirs to add, self-service, after -
-        # the last subtest's own check): "any" instead, so the commit
-        # that sets it can succeed.
-        ${kanidmCli} group account-policy credential-type-minimum idm_all_persons any
+        # was caught. sso.requireMfa (default true) is the only setting
+        # that may relax it, to "any" - never a hardcoded weakening here:
+        # a real lab leaves it on, and only an explicit opt-out (the test
+        # lab's own) drops it.
+        ${lib.optionalString (!derived.sso.requireMfa) ''
+          ${kanidmCli} group account-policy credential-type-minimum idm_all_persons any
+        ''}
         # Each person: made through the live API (unlike idm_admin, above,
         # it doesn't exist yet to recover offline), then given its
         # generated password Kanidm's own way - never a plain "set

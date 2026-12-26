@@ -93,4 +93,9 @@ in
   # route still works, over HTTP, without one) or the native gateway's own
   # (native.nix, Caddy's internal CA) - never a hard requirement.
   requires = _: [ ];
+  # Authelia's own forward-auth endpoint (forwardAuth, above) is always
+  # there once Authelia is: the generic native oauth2-proxy never runs
+  # for it (modules/core/gateway/caddy's usingProvider), so nothing to
+  # wait on.
+  nativeProvisioningUnit = _: null;
 }

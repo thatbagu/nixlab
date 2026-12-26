@@ -78,6 +78,11 @@ let
       sso = {
         enable = true;
         provider = "kanidm";
+        # The same relaxation as the Kubernetes lab's (tests/labs/
+        # network.nix): this lab's identities only ever get a generated
+        # password, never a passkey/TOTP, so Kanidm's default (MFA
+        # required) would reject committing it.
+        requireMfa = false;
         clients = [
           {
             id = "vm-test";

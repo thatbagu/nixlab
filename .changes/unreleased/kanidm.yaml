@@ -1,0 +1,19 @@
+kind: New
+body: |-
+  **Kanidm, a third single sign-on provider (`sso.provider = "kanidm"`)**:
+  the same VPN users as Authelia's, each with a generated password, and a
+  passkey (WebAuthn) or TOTP of their own as a credential, not only a
+  second factor. It runs natively too, behind a certificate of its own
+  (Kanidm refuses plain HTTP, unlike Dex's and Authelia's backends). It
+  has no forward-auth endpoint of its own, so `apps.<name>.auth` keeps the
+  generic oauth2-proxy, like Dex's. Kanidm never accepts an admin-supplied
+  secret (no password or client secret of nixlab's own choosing, by its
+  own design): every OIDC client is public (PKCE). See
+  [Single Sign-On](docs/sso.md). Also:
+    - **MFA is required by default** for a Kanidm login (a passkey or
+      TOTP, on top of the password): `sso.requireMfa = false` relaxes it
+      to a password alone, for a test lab's own fixtures; a real lab
+      leaves it on.
+    - **Catalog apps' own single sign-on** now works with Kanidm too,
+      wherever it can run (Kubernetes, or natively alongside it), the
+      same as Authelia's.

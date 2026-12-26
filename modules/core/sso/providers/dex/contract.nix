@@ -49,4 +49,7 @@
     "vpn"
     "certManager"
   ];
+  # No native deployment at all (above): nothing for the generic native
+  # oauth2-proxy to wait on.
+  nativeProvisioningUnit = _: null;
 }

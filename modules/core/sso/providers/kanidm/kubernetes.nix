@@ -390,12 +390,15 @@ in
               # would otherwise 500 (CU0004SessionInconsistent,
               # "MfaRequired": can_commit() rejects a password-only
               # primary credential against that policy) and leave every
-              # account without any usable credential. This lab's own
-              # identities only ever get a password here (a passkey/TOTP
-              # stays theirs to add, self-service, after - the last
-              # subtest's own check): "any" instead, so that commit can
-              # succeed.
-              ${kanidmCli} group account-policy credential-type-minimum idm_all_persons any
+              # account without any usable credential. sso.requireMfa
+              # (default true) is the only setting that may relax it, to
+              # "any" - never a hardcoded weakening here: a real lab
+              # leaves it on (its identities add their own passkey/TOTP,
+              # self-service, after - the last subtest's own check), and
+              # only an explicit opt-out (the test lab's own) drops it.
+              ${lib.optionalString (!vars.sso.requireMfa) ''
+                ${kanidmCli} group account-policy credential-type-minimum idm_all_persons any
+              ''}
               ${lib.concatMapStrings (id: ''
                 # `person get` on a name that doesn't exist is still
                 # Ok(None) to the CLI (tools/cli/src/cli/person.rs) -
@@ -470,25 +473,41 @@ in
             "-c"
             ''
               set -eu
-              for _ in $(seq 1 60); do [ -s ${adminTokenFile} ] && break; sleep 2; done
+              # Every step below fails loud (its own stderr line: who,
+              # which call, its HTTP status - never a secret: no password,
+              # reset token or session body) instead of a silent, endless
+              # wait with nothing in this container's own log to say why
+              # (the exact failure mode the CLI's own create-reset-token
+              # has, kanidm-provision's own comment, above - raw REST
+              # calls here never hide a failure behind `-f` alone, which
+              # only checked the LAST command of a pipe: a failing curl
+              # piped straight into jq, the shape this had before, left
+              # jq to fail on empty input, or not fail at all on a
+              # response with no matching field).
+              ok=
+              for _ in $(seq 1 60); do [ -s ${adminTokenFile} ] && { ok=1; break; }; sleep 2; done
+              [ -n "$ok" ] || { echo "idm_admin's own session token never appeared" >&2; exit 1; }
               admintoken=$(cat ${adminTokenFile})
               ${lib.concatMapStrings (id: ''
-                for _ in $(seq 1 120); do [ -s ${tokenFile id} ] && break; sleep 2; done
-                # --max-time: a hung kanidmd (nothing in this script's own
-                # output would otherwise say why) exits this container
-                # instead - Kubernetes' own restartPolicy Always retries
-                # it, bounded, instead of this sidecar sitting unReady
-                # forever with no signal. idm_admin's own token
-                # (adminTokenFile, above), not the CLI's broken
-                # create-reset-token: the same REST endpoint it calls
-                # internally (libs/client/src/lib.rs), directly.
-                token=$(curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -H "Authorization: Bearer $admintoken" ${cli}/v1/person/${id}/_credential/_update_intent/600 | jq -r '.token')
+                ok=
+                for _ in $(seq 1 120); do [ -s ${tokenFile id} ] && { ok=1; break; }; sleep 2; done
+                [ -n "$ok" ] || { echo "${id}: kanidm-provision never marked it ready" >&2; exit 1; }
+                intentResp=$(curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -w '\n%{http_code}' -H "Authorization: Bearer $admintoken" ${cli}/v1/person/${id}/_credential/_update_intent/600)
+                intentCode=$(printf '%s' "$intentResp" | tail -1)
+                [ "$intentCode" = 200 ] || { echo "${id}: _update_intent failed, HTTP $intentCode" >&2; exit 1; }
+                token=$(printf '%s' "$intentResp" | sed '$d' | jq -r '.token')
+                [ -n "$token" ] && [ "$token" != null ] || { echo "${id}: _update_intent gave no token" >&2; exit 1; }
                 intent=$(jq -n --arg t "$token" '$t')
-                resp=$(curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
-                session=$(echo "$resp" | jq -c '.[0]')
+                exResp=$(curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+                exCode=$(printf '%s' "$exResp" | tail -1)
+                [ "$exCode" = 200 ] || { echo "${id}: _exchange_intent failed, HTTP $exCode" >&2; exit 1; }
+                session=$(printf '%s' "$exResp" | sed '$d' | jq -c '.[0]')
+                [ -n "$session" ] && [ "$session" != null ] || { echo "${id}: _exchange_intent gave no session" >&2; exit 1; }
                 body=$(jq -n --arg pw "$PASSWORD_${envName id}" --argjson st "$session" '[{"password": $pw}, $st]')
-                curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
-                curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
+                updCode=$(curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update)
+                [ "$updCode" = 200 ] || { echo "${id}: _update failed, HTTP $updCode" >&2; exit 1; }
+                commitCode=$(curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit)
+                [ "$commitCode" = 200 ] || { echo "${id}: _commit failed, HTTP $commitCode" >&2; exit 1; }
               '') identities}
               touch ${provisionedMarker}
               sleep infinity

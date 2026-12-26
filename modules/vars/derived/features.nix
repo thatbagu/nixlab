@@ -39,6 +39,7 @@ in
       secretName = function types.str "The client's Secret.";
       secretKey = function types.str "Its key in wireguard-secrets (labs from before: new clients get dex-client-<id>).";
       secretEnv = function types.str "Dex's environment variable for it.";
+      requireMfa = bool "sso.requireMfa, passed through: Kanidm only, whether it requires a second factor to sign in.";
     };
     # Built-in optional apps. The core platform works without them.
     features = {
@@ -74,6 +75,7 @@ in
       secretName = id: "sso-${id}";
       secretKey = id: "sso-${id}-client-secret";
       secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
+      inherit (config.sso) requireMfa;
     };
     features = lib.mapAttrs (_: on: on && d.kube) {
       signalProxy = appOn "signal-proxy" && d.cloudflare;

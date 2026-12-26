@@ -67,6 +67,14 @@ let
     sso = {
       enable = true;
       provider = "kanidm";
+      # Kanidm requires MFA by default (sso.requireMfa, default true):
+      # this lab's identities only ever get a generated password
+      # (kanidm-set-passwords, kubernetes.nix), never a passkey/TOTP of
+      # their own, so the default would reject committing it
+      # (CU0004SessionInconsistent, "MfaRequired"). Relaxed here only,
+      # never by touching Kanidm's own credential_type_minimum any other
+      # way; a real lab leaves it on (docs/sso.md).
+      requireMfa = false;
       # The generic oauth2-proxy (apps/auth.nix) is its own client too,
       # its id the oauth2-proxy Secret's existing client-id (tests/vm/
       # secrets/k8s/auth/oauth2-proxy.yaml, "test-client-id": shared with

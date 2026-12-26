@@ -120,6 +120,14 @@ let
   providerForwardAuth =
     if derived.features.sso then provider.forwardAuth derived nixlab.net else null;
   usingProvider = providerForwardAuth != null;
+  # Without a forward-auth endpoint of its own (usingProvider above:
+  # false), the generic oauth2-proxy below may still be a client of the
+  # selected provider itself (sso.clients, auth.oidcIssuer pointed at it:
+  # Kanidm's own case, its per-client issuer), not only a public identity
+  # provider of your own - core/sso/'s contract.nix nativeProvisioningUnit,
+  # null unless a provider's own OIDC discovery can race its provisioning.
+  nativeProvisioningUnit =
+    if derived.features.sso then provider.nativeProvisioningUnit derived else null;
   # Caddy's forward_auth wants an upstream (host:port) and the path
   # separately: split the contract's own URL once.
   forwardAuthOf =
@@ -319,6 +327,19 @@ in
     systemd.services.oauth2-proxy.serviceConfig.RestartSec = lib.mkIf (
       login != null && !usingProvider
     ) "5s";
+    # A provider whose own OIDC discovery depends on this client already
+    # existing there (nativeProvisioningUnit, above: Kanidm's per-client
+    # issuer) must have provisioned it before oauth2-proxy's first
+    # discovery call, not just eventually (RestartSec's five quick
+    # restarts, above, are gone in under a minute: discovery that fails
+    # once is fatal to oauth2-proxy itself, not retried internally) - this
+    # waits instead of racing it.
+    systemd.services.oauth2-proxy =
+      lib.mkIf (login != null && !usingProvider && nativeProvisioningUnit != null)
+        {
+          after = [ nativeProvisioningUnit ];
+          wants = [ nativeProvisioningUnit ];
+        };
     # internalCa's own copy of Caddy's certificate (above): its own
     # directory (/var/lib/caddy's is locked down, its own PKI's private
     # key alongside) is never reachable otherwise, whichever group

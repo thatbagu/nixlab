@@ -24,8 +24,8 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 | Catalog apps | as containers built from their NixOS module | as their NixOS service |
 | Network isolation | NetworkPolicies: apps can't reach each other unless allowed | none needed: native apps have no pods, only the gateway reaches their ports |
 | A login in front of your own app (`auth = true`) | yes, Traefik's forward-auth | yes too, Caddy's `forward_auth` (the native oauth2-proxy, or Authelia's own endpoint) |
-| Single sign-on (`sso.enable`) | Dex (default) or Authelia | Authelia only (`sso.provider = "authelia"`); Dex needs Kubernetes |
-| Catalog apps' own single sign-on (`apps.<name>.sso`) | yes | yes too, with Authelia (`sso.provider = "authelia"`); refused with Dex (Kubernetes only) |
+| Single sign-on (`sso.enable`) | Dex (default), Authelia or Kanidm | Authelia or Kanidm only (`sso.provider`); Dex needs Kubernetes |
+| Catalog apps' own single sign-on (`apps.<name>.sso`) | yes | yes too, with Authelia or Kanidm (`sso.provider`); refused with Dex (Kubernetes only) |
 | Monitoring | light or full (Grafana, the Prometheus operator) | Prometheus and Alertmanager only: no Grafana |
 
 **Default:** Kubernetes, for failover and the full platform. **Pick no Kubernetes** for one small machine, or a few machines where you're fine placing apps yourself. Several machines without Kubernetes are VM-tested (`vm-no-kubernetes-multi`). See [Without Kubernetes](./without-kubernetes.md) and [Single Sign-On](./sso.md).
