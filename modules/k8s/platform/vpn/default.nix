@@ -50,7 +50,8 @@ let
   # Its provider (core/sso/: sso.provider), instead of this file asking
   # which one it is - but only the VPN pod's own (contract.nix standalone =
   # false, Dex's niche): a standalone provider (Authelia) deploys itself
-  # (modules/k8s/platform/core/sso.nix), never embedded here.
+  # (its kubernetes.nix, a module of the top-level evaluation: core/sso/
+  # topLevelModules), never embedded here.
   ssoProvider = nixlab.core.sso.providers.${vars.ssoProvider};
   embedded = vpn.sso.enable && !ssoProvider.standalone;
   sso =

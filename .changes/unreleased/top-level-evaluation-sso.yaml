@@ -1,0 +1,15 @@
+kind: Under the hood
+body: |-
+  **Single sign-on is on nixlab's top-level evaluation too**, after DNS
+  (step F of `docs/architecture-direction.md`): its settings and
+  Authelia's NixOS and nixidy modules are deferred modules under
+  `nixlab.modules.<class>.sso`, and nothing imports SSO's files by name
+  any more. Nothing you write or deploy changes:
+    - SSO's modules read the lab from the top-level configuration
+      (`nixlab.top`) instead of module arguments threaded in through
+      `specialArgs` (10 of the 11 they read; the settings' last one goes
+      with the settings evaluation);
+    - Authelia's Kubernetes deployment gates itself, like a DNS
+      provider's, instead of coming in through
+      `modules/k8s/platform/core/sso.nix` (removed); Dex's stays the VPN
+      pod's own.

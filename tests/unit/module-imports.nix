@@ -41,11 +41,12 @@ let
   # node.nix's and nixidy.nix's real `imports`, called with just enough
   # (lazily, so nothing beyond `imports` is ever forced) to read that one
   # attribute. node.nix reaches lib/helpers/modules-in.nix directly (its
-  # own comment), so it needs no mock beyond the gateway/SSO/VPN/
+  # own comment), so it needs no mock beyond the gateway/VPN/
   # monitoring aspects and provider folders it already reads from disk;
   # nixidy.nix's imports also touch `unfinished`/`catalogApps.modules`/
-  # `core.gitops`/`core.network`, mocked through `nixlab`. (DNS is in
-  # neither: it's on the top-level evaluation, tests/unit/core-dns.nix.)
+  # `core.gitops`/`core.network`, mocked through `nixlab`. (DNS and SSO are
+  # in neither: they're on the top-level evaluation, tests/unit/core-dns.nix
+  # and tests/unit/sso.nix.)
   nodeImports =
     (import ../../modules/nixos/base/node.nix {
       inherit lib;
@@ -87,20 +88,22 @@ in
       )
       "modules/nixos/native/: apps on disk (a file added here is also expected below; the native Caddy gateway moved to modules/core/gateway/caddy, WireGuard to modules/core/vpn/wireguard, monitoring's native module to modules/core/monitoring/prometheus)"
     )
-    (is (
-      expectedIn platformCoreDir == [
-        "app-backups.nix"
-        "backups.nix"
-        "edge.nix"
-        "gateway.nix"
-        "longhorn.nix"
-        "metallb.nix"
-        "monitoring.nix"
-        "secrets.nix"
-        "sso.nix"
-        "web-uis.nix"
-      ]
-    ) "modules/k8s/platform/core/: its 10 files on disk (a file added here is also expected below)")
+    (is
+      (
+        expectedIn platformCoreDir == [
+          "app-backups.nix"
+          "backups.nix"
+          "edge.nix"
+          "gateway.nix"
+          "longhorn.nix"
+          "metallb.nix"
+          "monitoring.nix"
+          "secrets.nix"
+          "web-uis.nix"
+        ]
+      )
+      "modules/k8s/platform/core/: its 9 files on disk (a file added here is also expected below; single sign-on's standalone providers moved to the top-level evaluation, tests/unit/sso.nix)"
+    )
     (is (
       expectedIn appsDir == [
         "auth.nix"

@@ -22,6 +22,88 @@ let
   # forwardAuth's own `net` (nixlab.net, at its real call sites): tests/
   # aren't scanned by no-cross-imports, so this is the direct import.
   net = import ../../lib/network/net.nix { inherit lib; };
+
+  # SSO's lower-level modules reach the lab only through the top-level
+  # evaluation (step F, after DNS's pilot: tests/unit/core-dns.nix): its
+  # settings, NixOS and nixidy modules are nixlab.modules.{vars,nixos,
+  # nixidy}.sso there, and none of the files that used to import them
+  # (modules/nixos/base/node.nix, modules/k8s/nixidy.nix through
+  # platform/core/, modules/vars/options.nix) does any more - so removing
+  # them from the top-level evaluation would remove them everywhere, not
+  # leave a second way in.
+  providersDir = ../../modules/core/sso/providers;
+  filesOf =
+    filename: names:
+    lib.concatMap (
+      p:
+      lib.optional (builtins.pathExists (providersDir + "/${p}/${filename}")) (
+        providersDir + "/${p}/${filename}"
+      )
+    ) names;
+  top = (import ../../modules/core { inherit lib; }).top.config.nixlab;
+  underSso = p: builtins.isPath p && lib.hasPrefix (toString ../../modules/core/sso) (toString p);
+  nodeImports =
+    (import ../../modules/nixos/base/node.nix {
+      inherit lib;
+      hostname = null;
+      userVars = null;
+      nodeVars = null;
+    }).imports;
+  nixidyImports =
+    (import ../../modules/k8s/nixidy.nix {
+      inherit lib;
+      vars = null;
+      config = { };
+      appsDir = null;
+      nixlab = {
+        modulesIn = import ../../lib/helpers/modules-in.nix { inherit lib; };
+        core = import ../../modules/core { inherit lib; };
+        unfinished = [ ];
+        catalogApps.modules = [ ];
+      };
+    }).imports;
+  topLevelChecks = [
+    (is
+      (
+        coreSso.topLevelModules == [ ../../modules/core/sso/options.nix ]
+        ++ filesOf "native.nix" providerDirs
+        ++ filesOf "kubernetes.nix" (lib.filter (p: coreSso.providers.${p}.standalone) providerDirs)
+      )
+      "modules/core/sso/default.nix's topLevelModules is exactly options.nix, then providers/*/native.nix, then every standalone provider's kubernetes.nix (in providers/'s own order)"
+    )
+    (is (!lib.elem (providersDir + "/dex/kubernetes.nix") coreSso.topLevelModules)
+      "Dex's kubernetes.nix (not standalone: a function its one consumer, the VPN pod, applies) isn't a top-level module"
+    )
+  ]
+  ++
+    map
+      (
+        class:
+        is (
+          top.modules.${class} ? sso
+        ) "the top-level evaluation has SSO's ${class} modules (nixlab.modules.${class}.sso)"
+      )
+      [
+        "vars"
+        "nixos"
+        "nixidy"
+      ]
+  ++ [
+    (is (!lib.any underSso nodeImports)
+      "modules/nixos/base/node.nix imports nothing from modules/core/sso/ (SSO's NixOS modules come only through the top-level evaluation)"
+    )
+    (is (!lib.any underSso nixidyImports)
+      "modules/k8s/nixidy.nix imports nothing from modules/core/sso/ (SSO's nixidy modules come only through the top-level evaluation)"
+    )
+    (is (!builtins.pathExists ../../modules/k8s/platform/core/sso.nix)
+      "no modules/k8s/platform/core/sso.nix: a standalone provider's nixidy module comes only through the top-level evaluation, not its contract's kubernetesModule"
+    )
+    (is (
+      !lib.hasInfix "core/sso" (builtins.readFile ../../modules/nixos/base/node.nix)
+      && !lib.hasInfix "core/sso" (builtins.readFile ../../modules/k8s/nixidy.nix)
+      && !lib.hasInfix "../core/sso/options.nix" (builtins.readFile ../../modules/vars/options.nix)
+    ) "node.nix, nixidy.nix and modules/vars/options.nix don't name SSO's files")
+  ];
 in
 {
   # Single sign-on behind one interface (modules/core/sso): the providers
@@ -92,6 +174,9 @@ in
       coreSso.providers.authelia.requires { } == [ ]
     ) "Authelia: sso.enable needs neither (its users are data, its own TLS)")
   ];
+
+  # Its modules come only through the top-level evaluation (step F).
+  sso-top-level = expect "sso-top-level" topLevelChecks;
 
   # Single sign-on.
   sso =

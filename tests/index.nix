@@ -251,6 +251,11 @@ in
     definitions = interface [ "sso" ];
     sources = [ "tests/unit/sso.nix" ];
   };
+  # Its modules come only through the top-level evaluation (step F).
+  sso-top-level = {
+    definitions = interface [ "sso" ];
+    sources = [ "tests/unit/sso.nix" ];
+  };
   vm-catalog-1 = {
     definitions = catalog [
       "forgejo"
