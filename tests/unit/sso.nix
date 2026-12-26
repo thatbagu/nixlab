@@ -519,6 +519,11 @@ in
       # that can run there, so single sign-on works only with it.
       nativeAuthelia = {
         kubernetes.enable = false;
+        # The internal CA (no public certificate): caFile is Caddy's own
+        # native root certificate then (cloudflare.enable defaults to true,
+        # template/vars.nix; the Kubernetes-side sso-apps test above turns
+        # it off with Cloudflare on instead).
+        cloudflare.enable = false;
         sso = {
           enable = true;
           provider = "authelia";
