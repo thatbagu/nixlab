@@ -61,7 +61,7 @@ try {
   };
 }</code></pre>
 
-<p class="note">Outgrew one box? Move to <code>profile = "cluster"</code>, add a node, and flip <code>apps.immich.runtime = "kubernetes";</code>: its photos move with it, once <a href="docs/backups.html#per-app-backups">per-app backups to S3</a> are on (<code>backups.apps.enable</code>). <a href="docs/catalog-entries.html#switching-an-app-between-kubernetes-and-native">How switching works</a>.</p>
+<p class="note">Outgrew one box? Move to <code>profile = "cluster"</code>, add a node, and turn on <code>kubernetes.enable = true;</code>: every app moves onto Kubernetes with its data, once <a href="docs/backups.html#per-app-backups">per-app backups to S3</a> are on (<code>backups.apps.enable</code>). <a href="docs/catalog-entries.html#switching-an-app-between-kubernetes-and-native">How switching works</a>.</p>
 
 <div class="actions">
 	<a class="start" href="docs/getting-started.html">Get started</a>
