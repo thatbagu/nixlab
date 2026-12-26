@@ -9,6 +9,10 @@
   homepage = "https://argo-cd.readthedocs.io/";
   # homarr-labs/dashboard-icons' svg/argo-cd.svg (pins/default.nix icons).
   icon = "argo-cd";
+  # core (docs/catalog-entries.md, "Core provider tiers"): gitops.engine's
+  # default. A test checks exactly one GitOps engine is core
+  # (tests/unit/gitops.nix).
+  tier = "core";
   # The controller itself, as a nixidy app (self-gated on vars.argocd).
   module = ./app.nix;
 

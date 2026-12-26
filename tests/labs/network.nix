@@ -22,6 +22,11 @@ let
     certManager.enable = true;
     sso = {
       enable = true;
+      # The Dex VM test's own: sso.provider's default is Authelia now
+      # (modules/core/sso/options.nix), so this pins Dex explicitly (it
+      # stays tested, a standard provider: docs/catalog-entries.md, "Core
+      # provider tiers").
+      provider = "dex";
       clients = [
         {
           id = "vm-test";
@@ -151,6 +156,12 @@ let
       };
       sso = {
         enable = true;
+        # This lab tests Dex specifically (the VPN pod, its Caddy, its
+        # staticClients): sso.provider's default is Authelia now
+        # (modules/core/sso/options.nix), so pin Dex explicitly (it stays
+        # tested, a standard provider: docs/catalog-entries.md, "Core
+        # provider tiers").
+        provider = "dex";
         clients = [
           {
             id = "grafana";

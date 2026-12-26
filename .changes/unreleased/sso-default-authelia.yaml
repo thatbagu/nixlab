@@ -1,0 +1,15 @@
+kind: Breaking
+body: |-
+  **`sso.provider`'s default changes from `"dex"` to `"authelia"`**, on
+  both runtimes (`modules/core/sso/options.nix`). Authelia is now single
+  sign-on's core provider (see "Core provider tiers" above); Dex stays
+  fully supported, standard tier. A lab with `sso.enable = true` and no
+  `sso.provider` set gets Authelia instead of Dex at its next deploy -
+  see the Upgrading note for exactly what that changes and how to keep
+  Dex. Everything that assumed Dex as the default is updated: the setup
+  wizard (`nixlab start`'s generated `vars.nix`, which already worked for
+  Authelia - its secrets, including each VPN user's password, are
+  generated the same way for any provider), the template, the docs
+  (`docs/sso.md`, `docs/choices.md`), and the tests that specifically
+  exercise Dex now set `sso.provider = "dex";` explicitly, so it stays
+  tested as a supported standard provider.

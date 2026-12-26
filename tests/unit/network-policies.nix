@@ -123,7 +123,13 @@ let
   # policy in wireguard-system would drop.)
   platformOverrides = {
     nodes.tmaster.address = "192.168.1.10";
-    sso.enable = true;
+    # Dex for SSO (below): sso.provider's default is Authelia now
+    # (modules/core/sso/options.nix), so pin Dex explicitly - this fixture
+    # is about the VPN pod's own namespace (wireguard-system), Dex's.
+    sso = {
+      enable = true;
+      provider = "dex";
+    };
     statusPage.enable = true;
     monitoring.enable = true;
     apps.telegram-proxy.enable = true;
