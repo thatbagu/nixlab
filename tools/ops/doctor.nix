@@ -16,19 +16,30 @@
 #   that's mechanical (one literal volume, nothing else reading the old
 #   keys), shown as a diff; otherwise it says what to change by hand.
 # What changed is committed and pushed (saveHelpers; --no-commit: not).
+#
+# --report [--out <file>]: none of the above -- a paste-able support bundle
+# for a bug report instead (tools/ops/doctor-report.sh), printed (or saved
+# with --out): your version, vars.nix (every secret-ish value redacted),
+# nixlab status, nixlab doctor, and each node's platform and recent
+# failing logs, over the SSH relay nixlab status and nixlab logs already
+# use (cluster.shell). Refuses to print (the leak guard, one more time)
+# if anything in the bundle still looks like a secret.
 {
   pkgs,
   lib,
   nixlab,
   vars,
   mkTool,
-  sshHelpers,
   saveHelpers,
   secretsPath,
   varsPath,
   secretsData ? null,
   initTool,
   secretsTool,
+  statusTool,
+  # Reaching the nodes and the cluster (tools/nodes/cluster.nix, built once
+  # by tools/default.nix: shared with status, logs, backup, restore and ca).
+  cluster,
   ...
 }:
 
@@ -42,35 +53,69 @@ let
       lib.unique (
         map (s: s.file) (lib.filter (s: s.keys != [ ] && s.file != "@nodes") secretsData.declared)
       );
+  # hostname|address, one per node (doctor-report.sh): what it reaches over
+  # SSH on its own, the same as nixlab status and nixlab logs.
+  nodePairs = lib.concatMapStringsSep " " (n: lib.escapeShellArg "${n.hostname}|${addressOf n}") (
+    lib.attrValues vars.nodes
+  );
 in
 mkTool {
   name = "doctor";
-  runtimeInputs = with pkgs; [
-    sops
-    age
-    openssh
-    git
-    coreutils
-    gnugrep
-    gnused
-    findutils
-    jq
-    nix
-    nixfmt
-  ];
+  runtimeInputs =
+    (with pkgs; [
+      sops
+      age
+      openssh
+      git
+      coreutils
+      gnugrep
+      gnused
+      findutils
+      jq
+      nix
+      nixfmt
+    ])
+    ++ [ statusTool ];
   text = ''
-    fix=0 no_commit=0
-    for a in "$@"; do
-      case "$a" in
-        --fix) fix=1 ;;
-        --no-commit) no_commit=1 ;;
-        *) echo "usage: nixlab doctor [--fix] [--no-commit]" >&2; exit 2 ;;
+    usage() { echo "usage: nixlab doctor [--fix] [--no-commit] [--report [--out <file>]]" >&2; exit 2; }
+    fix=0 no_commit=0 report=0 out=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --fix) fix=1; shift ;;
+        --no-commit) no_commit=1; shift ;;
+        --report) report=1; shift ;;
+        --out) out=''${2:-}; [[ -n "$out" ]] || usage; shift 2 ;;
+        *) usage ;;
       esac
     done
+    [[ $report == 1 || -z "$out" ]] || usage
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
-    sshTimeout=5
-    ${sshHelpers}
-    problems=0
+    ${cluster.shell}
+    if [[ $report == 1 ]]; then
+  ''
+  +
+    builtins.replaceStrings
+      [
+        "@LEAK_GUARD@"
+        "@VARS_PATH@"
+        "@PLATFORM@"
+        "@KUBECONFIG@"
+        "@KUBERNETES@"
+        "@NODE_PAIRS@"
+      ]
+      [
+        "${../../template/.githooks/pre-commit}"
+        varsPath
+        (if vars.kubernetes.enable then "Kubernetes" else "native")
+        cluster.kubeconfig
+        (if vars.kubernetes.enable then "1" else "")
+        nodePairs
+      ]
+      (builtins.readFile ./doctor-report.sh)
+  + ''
+        exit 0
+      fi
+      problems=0
     # The fixes --fix can make, and how many problems each one fixes.
     fixes=()
     declare -A fixing=()

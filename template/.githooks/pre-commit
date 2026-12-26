@@ -3,7 +3,23 @@
 # in plain text. `nixlab doctor` runs it on every tracked file (--all).
 # Turned on by `nixlab start` and `nixlab doctor --fix` (git config core.hooksPath .githooks).
 # Skip it once, if you're sure: git commit --no-verify
+#
+# --lines <file>: nixlab doctor --report's refusal gate, on its own support
+# bundle (never git-tracked, so the checks below that key off a path don't
+# apply): the same two patterns that can't wait for encryption (a private
+# key or an age secret key in plain text), by line number only -- never
+# their content, since this runs right before the bundle is printed.
 set -uo pipefail
+
+if [[ "${1:-}" == --lines ]]; then
+  f=$2
+  found=0
+  while IFS=: read -r n _; do echo "$n: a private key in plain text"; found=1; done \
+    < <(grep -noE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' "$f")
+  while IFS=: read -r n _; do echo "$n: an age secret key"; found=1; done \
+    < <(grep -no "AGE-SECRET-KEY-$((0 + 1))" "$f")
+  exit "$found"
+fi
 
 # NUL-separated: names with spaces or non-ASCII letters come through as
 # they are (git would quote them otherwise).
