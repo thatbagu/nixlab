@@ -49,7 +49,7 @@ Every lab runs these already: a swappable provider of a core service (its own se
 | [cert-manager](https://cert-manager.io/) | Certificates for every route: Let's Encrypt (DNS-01), or the internal CA. | Turned on with `certManager.enable`. |
 | [Dynamic DNS](https://www.cloudflare.com/) | Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint. | Turned on with `cloudflare.ddns.enable`. Needs cloudflare.enable too. |
 | [Edge proxy](https://www.haproxy.org/) | The edge proxy: SNI routing in front of the gateway, by raw TCP. | Turned on with `edge.enable`. |
-| [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) | Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway. | Turned on with `dns.enable with dns.provider = "pihole" (to Pi-hole), cloudflare.enable (to Cloudflare)`. |
+| [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) | Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway. | Turned on with `dns.enable`. Records go to Pi-hole with dns.provider = "pihole", and to Cloudflare with cloudflare.enable. |
 | [Longhorn](https://longhorn.io/) | Replicated storage for every volume: a node dies, the volume is still there. | Turned on with `storage.enable`. |
 | [MetalLB](https://metallb.io/) | Gives services (the gateway, Pi-hole, the VPN) a fixed LAN address, announced by L2. | Turned on with `metallb.enable`. |
 | [Monitoring](https://grafana.com/) | Prometheus and Alertmanager on Kubernetes: the light flavor, or full (with Grafana). | Turned on with `monitoring.enable`. |

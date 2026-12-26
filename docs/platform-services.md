@@ -16,7 +16,7 @@ One row per platform service ([Platform Services](./services.md) has the prose; 
 | cert-manager | Certificates for every route: Let's Encrypt (DNS-01), or the internal CA. | `certManager.enable` | `dns-system` | `jetstack-cert-manager-cainjector`, `jetstack-cert-manager-controller`, `jetstack-cert-manager-startupapicheck`, `jetstack-cert-manager-webhook` |  |
 | ddns | Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint. | `cloudflare.ddns.enable` | `dns-system` | `curl-jq` |  |
 | edge | The edge proxy: SNI routing in front of the gateway (and catalog apps that need raw TCP, such as the Telegram proxy), by raw TCP. | `edge.enable` | `gateway-system` | `haproxy` |  |
-| externaldns | Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway. | `dns.enable with dns.provider = "pihole" (to Pi-hole), cloudflare.enable (to Cloudflare)` | `dns-system` | `external-dns` |  |
+| externaldns | Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway. | `dns.enable` | `dns-system` | `external-dns` |  |
 | gateway | Routes, certificates and who can reach each app: Traefik, or Cilium's gateway. | `ingress.enable` | `gateway-system` | `traefik` |  |
 | longhorn | Replicated storage for every volume: a node dies, the volume is still there. | `storage.enable` | `longhorn-system` | `longhornio-longhorn-manager`, `longhornio-longhorn-share-manager`, `longhornio-longhorn-ui` |  |
 | metallb | Gives services (the gateway, Pi-hole, the VPN) a fixed LAN address, announced by L2. | `metallb.enable` | `metallb-system` | `frrouting-frr`, `metallb-controller`, `metallb-frr-k8s`, `metallb-speaker` |  |
