@@ -5,7 +5,12 @@
 # apps of its own: a NAS node can hold a retiree's data with none.
 #
 # A plain value (not a NixOS module/import): see ./assertions.nix for why.
-args@{ lib, pkgs, ... }:
+args@{
+  lib,
+  pkgs,
+  hostname,
+  ...
+}:
 
 let
   shared = import ./common.nix args;
