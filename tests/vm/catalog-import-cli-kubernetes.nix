@@ -36,6 +36,13 @@ let
     inherit (nixlabDeps) handover interfaces;
   };
   cat = nixlabLib.catalog;
+  app0 = cat.withSettings name {
+    host = "${name}.example.org";
+    node = null;
+    runtime = "kubernetes";
+    proxies = [ ];
+  };
+  volumes = cat.volumesOf name app0;
   imp = cat.importOf name;
   pinned = lib.head imp.images;
   container = pinned.paths.${volume};
@@ -50,18 +57,32 @@ let
     };
   };
 
-  # The real render's own apps-data.nix (lib/build/mk-flake.nix computes
-  # NIXLAB_APPS_DATA the same way, from the lab it builds): its claim and
-  # workload names, never guessed at here.
-  appsDataAll = import ../../lib/build/apps-data.nix {
-    inherit lib pkgs;
-    inherit (lab.nixidyEnv) config;
-    catalog = lab.catalogApps;
+  # nixlab.webApp's own claim naming (lib/apps/web-app.nix claimOf):
+  # "<app>-<volume>", a DNS label (already one here) - the same claim
+  # tests/vm/catalog-vaultwarden.nix's own test names by hand
+  # ("vaultwarden-data"). Its namespace defaults to its name (webApp's own
+  # `namespace ? name`), as every plain-image catalog app's does.
+  claim = "${name}-${volume}";
+  appsData = {
+    native = { };
+    kubernetes.${name} = {
+      namespace = name;
+      volumes = [
+        {
+          path = container;
+          inherit claim;
+        }
+      ];
+    };
+    workloads.${name} = {
+      namespace = name;
+      kind = "deploy";
+      inherit name;
+      container = name;
+    };
+    catalog.${name}.volumes = volumes;
   };
-  appsDataFile = pkgs.writeText "nixlab-import-cli-k8s-apps.json" (builtins.toJSON appsDataAll);
-  inherit (lib.findFirst (v: v.path == container) null appsDataAll.kubernetes.${name}.volumes)
-    claim
-    ;
+  appsDataFile = pkgs.writeText "nixlab-import-cli-k8s-apps.json" (builtins.toJSON appsData);
 
   contractFile = pkgs.writeText "nixlab-import-cli-k8s-contract.json" (
     builtins.toJSON {

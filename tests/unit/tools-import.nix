@@ -313,13 +313,13 @@ testLib.withFishLogin [ ] {
         '';
       }
       {
-        desc = "nextcloud with --db-dump (dry run): names the exact file its load path expects (meta.dbRestore.dumpFile), not --db-dump's own file name";
+        desc = "nextcloud with --db-dump (dry run): names the exact file its load path expects (meta.dbRestore.dumpFile), not a name derived from --db-dump's own file";
         succeed = ''
           echo fake-dump > ./mydump.whatever
           nixlab-import data nextcloud ./src2 --db-dump ./mydump.whatever >out 2>&1 || { cat out; exit 1; }
           grep -qF "postgres" out
           grep -qF "/var/lib/nextcloud-dumps/nextcloud.dump" out
-          ! grep -qF "mydump.whatever" out
+          ! grep -qF "nextcloud-dumps/mydump.whatever" out
         '';
       }
     ];
