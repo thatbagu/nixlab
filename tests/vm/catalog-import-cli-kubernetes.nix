@@ -117,20 +117,18 @@ let
     shift # the destination
     exec bash -c "$*"
   '';
-  env = "NIXLAB_APPS_DATA=${appsDataFile} NIXLAB_IMPORT_CONTRACT=${contractFile} NIXLAB_IMPORT_PLAN=${planFile} NIXLAB_SSH=${fakeSsh}";
-  repo = "mkdir -p /root/repo && cd /root/repo && touch flake.nix vars.nix &&";
-
-  # The group's own alpine (used below, for the throwaway reader pod) is
-  # pinned separately from lib/images.nix's canonical images.alpine (the
-  # one tools/data/import.nix's own helper pod pulls, by digest, baked in
-  # at build time: no NIXLAB_* override for it) and has drifted from it
-  # (pins/lock.json: 3.22 here, 3.25 there) - so the helper pod's pull
-  # never resolves from this group's own preloaded alpine alone. Borrowed
-  # from another group whose alpine is the current, canonical one
-  # (vm-sso's, the smallest with it), rather than touching pins/lock.json
-  # to refresh this group's.
-  preloaded = builtins.attrValues images.vm-catalog-vaultwarden ++ [ images.vm-sso.alpine ];
+  preloaded = builtins.attrValues images.vm-catalog-vaultwarden;
   alpineRef = images.vm-catalog-vaultwarden.alpine.ref;
+  # tools/data/import.nix's own helper pod otherwise pulls lib/images.nix's
+  # canonical images.alpine, by digest: this group's own alpine (preloaded
+  # above, by tag) is pinned separately and has drifted from it
+  # (pins/lock.json: 3.22 here, 3.25 there), and a preloaded image is only
+  # ever known by the tag it was imported under (never also by a digest
+  # nothing asked it to keep) - so a pull by digest always needs the
+  # network, matching none of it. NIXLAB_IMPORT_HELPER_IMAGE: for the
+  # tests, the one this VM actually has.
+  env = "NIXLAB_APPS_DATA=${appsDataFile} NIXLAB_IMPORT_CONTRACT=${contractFile} NIXLAB_IMPORT_PLAN=${planFile} NIXLAB_SSH=${fakeSsh} NIXLAB_IMPORT_HELPER_IMAGE=${alpineRef}";
+  repo = "mkdir -p /root/repo && cd /root/repo && touch flake.nix vars.nix &&";
   k = "k3s kubectl";
   ns = "${k} -n ${name}";
   inPod = cmd: "${ns} exec deploy/${name} -c ${name} -- sh -c ${lib.escapeShellArg cmd}";

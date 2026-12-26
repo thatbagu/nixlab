@@ -8,4 +8,7 @@ body: |-
   `--db-dump`: a user made through its own `occ`, only in the fixture's
   dump, signs in again once imported - the only catalog entry with a
   database load path today), and a file-only app on Kubernetes (scaled to
-  0, a helper pod clears and fills its claim, scaled back up).
+  0, a helper pod clears and fills its claim, scaled back up). The
+  Kubernetes apply's own helper pod image is now also `NIXLAB_IMPORT_
+  HELPER_IMAGE`-overridable, for a VM test with no internet to pull it by
+  digest.

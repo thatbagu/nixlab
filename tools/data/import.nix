@@ -101,6 +101,11 @@ mkTool {
       if appsData == null then "" else pkgs.writeText "nixlab-apps.json" (builtins.toJSON appsData)
     }}
     [[ -n "$data" ]] || die "import needs your lab's render (run it from your homelab repo)."
+    # The Kubernetes helper pod's own image: nixlab's pinned alpine, by
+    # digest (NIXLAB_IMPORT_HELPER_IMAGE: for the tests, a preloaded
+    # image's own tag - a cluster with no image of its own by that exact
+    # digest would need to pull it, same as any image it's never seen).
+    helperImage=''${NIXLAB_IMPORT_HELPER_IMAGE:-${images.alpine}}
 
     native=$(jq -c --arg a "$app" '.native[$a] // empty' "$data")
     k8s=$(jq -c --arg a "$app" '.kubernetes[$a] // empty' "$data")
@@ -426,10 +431,10 @@ mkTool {
         vols="$vols{\"name\":\"v$i\",\"persistentVolumeClaim\":{\"claimName\":\"$claim\"}},"
         i=$((i + 1))
       done
-      overrides="{\"spec\":{\"restartPolicy\":\"Never\",\"containers\":[{\"name\":\"importer\",\"image\":\"${images.alpine}\",\"command\":[\"sleep\",\"3600\"],\"volumeMounts\":[''${mounts%,}]}],\"volumes\":[''${vols%,}]}}"
+      overrides="{\"spec\":{\"restartPolicy\":\"Never\",\"containers\":[{\"name\":\"importer\",\"image\":\"$helperImage\",\"command\":[\"sleep\",\"3600\"],\"volumeMounts\":[''${mounts%,}]}],\"volumes\":[''${vols%,}]}}"
       cleanup_pod() { on "$master" "$k delete pod $(printf '%q' "$helper") --ignore-not-found --wait=false" 2>/dev/null || true; }
       trap 'cleanup_pod; cleanup' EXIT
-      on "$master" "$k run $(printf '%q' "$helper") --image=${images.alpine} --restart=Never --overrides=$(printf '%q' "$overrides")" \
+      on "$master" "$k run $(printf '%q' "$helper") --image=$(printf '%q' "$helperImage") --restart=Never --overrides=$(printf '%q' "$overrides")" \
         || die "couldn't start the helper pod to copy $app's data in."
       on "$master" "$k wait --for=condition=Ready pod/$(printf '%q' "$helper") --timeout=120s" \
         || die "the helper pod never became ready: $k describe pod/$helper on $master."
