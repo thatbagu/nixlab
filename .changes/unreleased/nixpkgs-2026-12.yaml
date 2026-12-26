@@ -6,8 +6,7 @@ body: |-
   removed and changed-default option nixpkgs carried along (`journald`'s
   `extraConfig`, Nextcloud's admin account, Avahi's `publish` options,
   and nixpkgs dropping `minio`/`minio-client` outright, which only this
-  repo's own tests and `nix run .#try` used). One gap this doesn't close:
-  nixpkgs' own `technitium-dns-server` is now 15.6.2, ahead of the
-  cluster's pinned image (14.3.0, PR #554) - `dns.provider = "technitium"`
-  runs two different versions depending on `kubernetes.enable` until #554
-  lands too; avoid switching that app's runtime on Technitium until then.
+  repo's own tests and `nix run .#try` used). Technitium DNS Server's
+  image moves along with it too (PR #554, folded in here): native and
+  the image both now run 15.6.2, so `dns.provider = "technitium"` stays
+  the same version either way `kubernetes.enable` is set.
