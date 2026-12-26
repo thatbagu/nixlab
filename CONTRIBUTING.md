@@ -21,7 +21,7 @@ There are no extra dev dependencies. The flake itself pulls everything in.
 
 ## What to work on
 
-Issues labeled [good first issue](https://github.com/nixlab-sh/nixlab/labels/good%20first%20issue) are small and self-contained. Other good first contributions:
+Issues labeled [good first issue](https://github.com/nixlab-sh/nixlab/labels/good%20first%20issue) are small and self-contained. The easiest place to start is a [catalog request](https://github.com/nixlab-sh/nixlab/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+label%3Acatalog) - one app, one file, with what "done" means already written out; see [Writing a Catalog Entry](https://nixlab.sh/docs/catalog-entries.html). Other good first contributions:
 
 - **New apps** - drop a module into `apps/` (`nix run .#new-app` scaffolds one; see `docs/adding-charts.md`). Platform services go under `modules/k8s/platform/` and are imported in `modules/k8s/nixidy.nix`. Check the render with `nix run .#render`.
 - **Start with `nix run .#new`** - `nix run .#new -- catalog-app <name>` or `nix run .#new -- platform-service <name>` writes the skeleton with everything it needs (its pin's stub, its switch, its changie fragment, its test hookup); the build refuses it, naming each `# TODO(new):` line left, until you've filled them in. Then `nix run .#fix`.
