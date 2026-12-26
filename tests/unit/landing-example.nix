@@ -3,11 +3,12 @@
 # HTML entities stripped, nothing hand-copied here) and typed the way a
 # lab's vars.nix is (modules/vars, through typeVars: tests/labs/
 # settings.nix), so a renamed or misspelled setting, or a fired assertion,
-# fails here instead of only in a visitor's own repo. username and
-# clusterSshKey aren't in the hero (there's no room, and they're not
-# settings-naming questions): added here the way the test labs' own
-# baseVars adds them over the template (tests/labs/base.nix), so the
-# example is still a complete vars.nix once typed.
+# fails here instead of only in a visitor's own repo. username,
+# clusterSshKey and gitRepository aren't in the hero (there's no room, and
+# they're not settings-naming questions): added here the way the test
+# labs' own baseVars adds username and clusterSshKey over the template
+# (tests/labs/base.nix), so the example is still a complete vars.nix once
+# typed.
 {
   lib,
   typeVars,
@@ -46,12 +47,14 @@ let
     in
     r.success && r.value;
   exampleVars = import exampleFile;
-  # username and clusterSshKey: every vars.nix needs them, but the hero
-  # has no room to show them (ci-test, baseVars' own placeholder: tests/
-  # labs/base.nix).
+  # username, clusterSshKey and gitRepository: every vars.nix needs them
+  # (modules/vars/options.nix, no default for any of the three), but the
+  # hero has no room to show them. ci-test and the template's own
+  # placeholder form (template/vars.nix), not anything the page says.
   vars = {
     username = "ci";
     clusterSshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ci-test";
+    gitRepository = "https://github.com/ci-test/nixlab.git";
   }
   // exampleVars;
   typed = typeVars { inherit vars; };
