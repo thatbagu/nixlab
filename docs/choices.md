@@ -31,7 +31,7 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 
 **Default:** Kubernetes, for failover and the full platform. **Pick no Kubernetes** for one small machine, or a few machines where you're fine placing apps yourself. Several machines without Kubernetes are VM-tested (`vm-no-kubernetes-multi`). See [Without Kubernetes](./without-kubernetes.md) and [Single Sign-On](./sso.md).
 
-**Switching:** turning Kubernetes on keeps native apps running natively. Turning it off needs every app native first. An app's `runtime` setting moves it, and its data follows through its per-app backups: change it and push, no command to run ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)).
+**Switching:** turning Kubernetes on moves the catalog's apps onto it (their default there), each with its data through its per-app backups; an app with `runtime = "native"` keeps running natively. Turning it off needs every app native first. An app's `runtime` setting moves it, and its data follows through its per-app backups: change it and push, no command to run ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)).
 
 ## One machine or a cluster (`profile`)
 
@@ -41,7 +41,7 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 | Service addresses | MetalLB | k3s' own load balancer, on the node's address |
 | GitOps | Argo CD (or Flux) | none: k3s applies the manifests |
 
-**Pick `single`** for one machine with Kubernetes: fewer moving parts. Each of these can still be turned back on by itself. **Switching:** with downtime (see Storage and GitOps below for what moves).
+**Pick `single`** for one machine with Kubernetes: fewer moving parts. Each of these can still be turned back on by itself. **Switching:** one machine to a cluster, live: `nixlab grow` adds the second machine and your first becomes the cluster's first master in place, its apps' data carried along (VM-tested: `vm-grow`; [From one machine to a cluster](./adding-nodes.md#from-one-machine-to-a-cluster)). A cluster back to one machine: with downtime for now (see Storage and GitOps below for what moves).
 
 ## GitOps: Argo CD, Flux, or none
 

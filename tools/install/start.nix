@@ -1,5 +1,5 @@
 # nixlab start: your first lab, step by step, without the docs. One machine
-# for now (add more later with nixlab add-node). It asks only what it can't
+# for now (grow it into a cluster later with nixlab grow). It asks only what it can't
 # find out, and drives the other tools: init (keys and secrets), discover
 # and pair (the machine on your network, with the code on its screen),
 # add-node (its entry and the install). It ends with your apps' addresses
@@ -78,7 +78,7 @@ mkTool {
 
     # --- the lab's shape ---------------------------------------------------
     step "Your lab"
-    say "This sets up one machine. Add more later with: nixlab add-node"
+    say "This sets up one machine. Grow it into a cluster later with: nixlab grow"
     hint "Simple: lighter, apps run directly on the machine. Kubernetes: failover, single sign-on, more to run."
     ask NIXLAB_SHAPE "Simple (simple) or Kubernetes (single)?" simple
     case "$reply" in k*|single) shape=single ;; *) shape=simple ;; esac

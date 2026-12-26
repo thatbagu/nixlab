@@ -185,10 +185,13 @@ let
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
 
   # Its data between its runtimes (modules/apps/handover/app.nix): for an
-  # entry that can run either way here (its own image or chart on
-  # Kubernetes, or its NixOS image when allowed) and can carry it (not
-  # move.enable = false), unless apps.<name>.fresh. nixlab.app's arguments
-  # for it.
+  # entry that can run either way (its own image or chart on Kubernetes,
+  # or its NixOS image when allowed) and can carry it (not move.enable =
+  # false), unless apps.<name>.fresh. nixlab.app's arguments for it. With
+  # Kubernetes off too: natively its takeover then says where its data
+  # lives (the handover marker), so turning Kubernetes on later (growing
+  # one machine into a cluster: docs/adding-nodes.md) hands the data over
+  # instead of starting it empty there.
   bothSides =
     name: a:
     let
@@ -197,8 +200,7 @@ let
       kind = cat.kindOf name app;
       can = cat.runtimesOf e;
     in
-    kube
-    && e ? native
+    e ? native
     && lib.elem "native" can
     && lib.elem "kubernetes" can
     && (
@@ -1108,9 +1110,12 @@ in
           }"
       ++
         # Switching its runtime wouldn't carry its data: nothing to carry it.
+        # (Without Kubernetes, nothing switches it: nixlab grow refuses
+        # instead, tools/nodes/grow.nix.)
         lib.optional
           (
-            bothSides name a
+            kube
+            && bothSides name a
             && !transport
             && movable name settings.${name}
             && !(lib.defaultTo false (a.fresh or null))

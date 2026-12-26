@@ -36,4 +36,4 @@ nixlab's single-node VM test measures it on every change: k3s, the gateway, cert
 - **The edge proxy** (`edge.enable`) needs an address of its own, so it isn't available here.
 - **Backups:** Longhorn's backups need Longhorn. Back up your apps with per-app backups instead.
 - **Argo CD back on:** `gitops.enable = true`, if you prefer deploying from git with its dashboard (about 0.7 GB more).
-- **Growing into a cluster later:** a different setup (Longhorn, MetalLB, etcd). Plan a reinstall, with a backup of your apps' data first.
+- **Growing into a cluster later:** no reinstall. `nixlab grow <name> root@<its IP>` adds the second machine; this one becomes the cluster's first master in place (with Kubernetes already on, k3s moves its own state from SQLite to etcd when it restarts as the cluster's founder; MetalLB and Longhorn come on by the cluster's defaults), and your apps' data comes along. See [From one machine to a cluster](./adding-nodes.md#from-one-machine-to-a-cluster).

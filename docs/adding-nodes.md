@@ -11,6 +11,24 @@ nixlab add-node box root@192.168.1.30 --master --disk /dev/nvme0n1
 
 `add-node` adds the node to `vars.nix` (with the address you reach it at as its fixed `address`), then installs it like Step 3 below: boot the machine into any Linux with SSH first (Step 2). `--dry-run` shows the entry without changing anything. Once it's installed, it commits `vars.nix` and `hosts/<name>/` and pushes them (`--no-commit`: you do). The steps below are the same, by hand.
 
+## From one machine to a cluster
+
+A lab on one machine (`profile = "single"`, with or without Kubernetes) grows into a cluster without reinstalling it:
+
+```bash
+nixlab grow box2 root@192.168.1.31 --dry-run   # the plan
+nixlab grow box2 root@192.168.1.31
+```
+
+It sets `profile = "cluster"` and `kubernetes.enable = true` in `vars.nix`, commits and pushes that, then adds the new machine with `add-node` (a worker; `--master`, `--disk` and `--address` as for `add-node`). At its next upgrade (tonight, or now: `nixlab upgrade`), your machine becomes the cluster's first master in place, keeping its disk and its data: k3s starts on it and founds the cluster with etcd (with Kubernetes already on, k3s moves its own state from SQLite to etcd itself), and MetalLB and Longhorn come on by the cluster's defaults. The new machine joins it. Each app that now runs on Kubernetes (the catalog's, unless you set `runtime = "native"` on it) takes its data along through the [handover](./glossary.md#handover): your machine hands it over through the app's [per-app backups](./backups.md#per-app-backups) once the app has stopped there, and the app starts on Kubernetes only once its data is back. `nixlab status` shows each handover until it's done. VM-tested (`vm-grow`): an app's data written on one machine without Kubernetes, then that machine a master with a second one joined, and the app on Kubernetes with the same data.
+
+It refuses, before changing anything:
+- **an app that would move without a way to carry its data:** turn on [per-app backups to S3](./backups.md#per-app-backups) first, push, and run it again (or keep that app native: `apps.<name>.runtime = "native"`);
+- **an app that can't carry its data** to Kubernetes (its catalog page says why): keep it native, or let it start fresh there (`apps.<name>.fresh = true`);
+- **a service without an address of its own:** on a cluster, the gateway, DNS and the VPN leave your machine's address for their own, from `metallbPool` (`gateway.address`, `dns.address`, `vpn.address`). Once it's grown, point your router there: its DNS server, and the VPN's port forward.
+
+With Kubernetes already on, apps' volumes stay on k3s' local storage until you move them to Longhorn: the `VolumeStorageClassChanged` alert lists them, and `nixlab restore --storage-class longhorn <app>` moves each one ([Command line](./cli.md)). Going back from a cluster to one machine without reinstalling is planned next.
+
 ## Step 1: Add the node to vars.nix
 
 Open `vars.nix` and add an entry under `nodes`:

@@ -78,6 +78,7 @@
       "vm-compose-app"
       "vm-devices"
       "vm-gitops-switch"
+      "vm-grow"
       "vm-handover-chart"
       "vm-handover-resume"
       "vm-nas-app"
@@ -135,6 +136,7 @@
     extraImages = [ testImages.whoami ];
     usedBy = [
       "vm-exposure"
+      "vm-grow"
       "vm-handover-chart"
       "vm-handover-resume"
       "vm-native-auth"

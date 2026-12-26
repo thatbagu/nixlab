@@ -42,6 +42,12 @@ mkTool {
       esac
       shift
     done
+    # One machine already (nixlab start adds the first one with this too).
+    grow=${if vars.profile == "single" && vars.nodes != { } then "1" else "0"}
+    if [[ $grow == 1 ]]; then
+      echo "This lab is one machine (profile = \"single\"): nixlab grow $name $target makes it a cluster, keeping this one as its first master." >&2
+      exit 1
+    fi
     [[ "$name" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "Name: lowercase letters, digits and -." >&2; exit 1; }
     ${lib.concatMapStrings (n: ''
       [[ "$name" == ${lib.escapeShellArg n} ]] && { echo "$name is already in ${varsPath}." >&2; exit 1; }
