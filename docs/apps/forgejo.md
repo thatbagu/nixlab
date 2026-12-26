@@ -49,3 +49,13 @@ apps.forgejo.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `var-lib-forgejo` | `10Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `code.forgejo.org/forgejo/forgejo` | `var-lib-forgejo` | `/data` |
+
+Its database is a SQLite file in that volume: carried with it, no separate step.

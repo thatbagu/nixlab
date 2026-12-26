@@ -113,6 +113,12 @@ pre {
 	text-decoration: none; font-weight: 600;
 }
 .start:hover { background: var(--accent-hover); color: var(--bg); }
+.start.secondary { background: none; color: var(--accent); border: 1px solid var(--accent); }
+.start.secondary:hover { background: var(--pill); color: var(--hover); border-color: var(--hover); }
+/* The hero's buttons, side by side (stacked on a phone). */
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0 .5rem; }
+.actions .start { margin: 0; }
+.note { color: var(--dim); font-size: .95rem; }
 b { color: var(--link); }
 :not(pre) > code {
 	color: var(--accent); background: var(--box); border: 1px solid var(--line);
@@ -128,12 +134,16 @@ b { color: var(--link); }
 	margin: 1rem 0; padding: .25rem 0 .25rem 1.25rem; border-left: 4px solid var(--accent);
 	font-size: 1.3rem; line-height: 1.4; font-style: italic;
 }
-.facts {
+/* About: status tiles (boxed cards, equal height), then the generated
+   numbers (tools/ci/build-site.sh) as one row of stats. */
+.facts { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+.facts .card h3 { margin-top: 0; }
+.stats {
 	display: grid; gap: 1rem; margin: 1.5rem 0;
-	grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
 	color: var(--dim); font-size: .9rem;
 }
-.facts span {
+.stats span {
 	display: block; font-size: 1.3rem; font-weight: 700; color: var(--link);
 }
 /* What you get: a grid of cards, icons from Lucide (ISC). */

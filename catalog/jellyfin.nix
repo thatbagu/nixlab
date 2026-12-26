@@ -412,4 +412,30 @@ in
             "gateway";
       };
   };
+  # Its own image's layout (data and cache above) needs no override: its
+  # JELLYFIN_DATA_DIR default is /config itself (the volume root, same as
+  # dataDir natively), its JELLYFIN_CACHE_DIR /cache, a separate volume.
+  # LinuxServer's and hotio's own images are both popular and maintained,
+  # but both set JELLYFIN_DATA_DIR one level deeper, /config/data (their
+  # own s6-overlay init, same default on both), with the transcoding cache
+  # at /config/cache: mapping var-lib-jellyfin straight at /config (as if
+  # it were the official image) would import a tree with nothing at its
+  # own root, Jellyfin seeing an empty dataDir and starting fresh instead
+  # of with the real library.
+  import = {
+    alternatives = [
+      "lscr.io/linuxserver/jellyfin"
+      "ghcr.io/hotio/jellyfin"
+    ];
+    paths = {
+      "lscr.io/linuxserver/jellyfin" = {
+        var-lib-jellyfin = "/config/data";
+        cache = "/config/cache";
+      };
+      "ghcr.io/hotio/jellyfin" = {
+        var-lib-jellyfin = "/config/data";
+        cache = "/config/cache";
+      };
+    };
+  };
 }

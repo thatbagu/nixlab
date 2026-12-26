@@ -1,0 +1,13 @@
+kind: Breaking
+body: |-
+  **Storage's settings are named by what they do, not by their only
+  backend** (`modules/core/storage/options.nix`, the rename
+  `longhorn.*` was left waiting for: docs/architecture-direction.md,
+  "DNS: the pilot"). A clean rename, no migration (no user labs yet):
+  - **`longhorn.enable` is now `storage.enable`.**
+  - **`longhorn.autoUpdate` is now `storage.longhorn.autoUpdate`** and
+    **`longhorn.ui` is now `storage.longhorn.ui`** (and its
+    `storage.longhorn.ui.*` settings): both are genuinely Longhorn's own
+    (its gated chart updates, its own web UI), so they stay under
+    `storage.longhorn.*`. Longhorn itself, the Kubernetes component, is
+    still called Longhorn everywhere else.

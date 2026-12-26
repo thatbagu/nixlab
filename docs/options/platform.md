@@ -74,30 +74,32 @@ MetalLB: fixed LAN addresses for services.
   <br>*boolean*, default `profile != "single" && kubernetes.enable && network.stack != "cilium"`
 
 
-<a id="longhorn"></a>
-## `longhorn`
+<a id="storage"></a>
+## `storage`
 
-Longhorn: volumes replicated across nodes.
+The lab's storage: volumes replicated across nodes (Longhorn), or not.
 
-<a id="longhorn.autoUpdate"></a>
-- **`longhorn.autoUpdate`**: With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.
-  <br>*boolean*, default `true`
-<a id="longhorn.enable"></a>
-- **`longhorn.enable`**: Off: k3s' local-path storage (a volume lives on one node).
+<a id="storage.enable"></a>
+- **`storage.enable`**: Off: k3s' local-path storage (a volume lives on one node).
   <br>*boolean*, default `profile != "single" && kubernetes.enable`
-<a id="longhorn.ui"></a>
-- **`longhorn.ui`**: Longhorn's web UI (volumes and backups: it can delete them) at https://longhorn.&lt;domain&gt; (on Kubernetes; docs: Services, "The platform's web UIs").
-<a id="longhorn.ui.enable"></a>
-- **`longhorn.ui.enable`**: Route it.
+<a id="storage.longhorn"></a>
+- **`storage.longhorn`**: Settings only Longhorn itself has.
+<a id="storage.longhorn.autoUpdate"></a>
+- **`storage.longhorn.autoUpdate`**: With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.
   <br>*boolean*, default `true`
-<a id="longhorn.ui.exposure"></a>
-- **`longhorn.ui.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "vpn" (only VPN users), "public" (anyone) or "none" (no route). Default: "lan" behind the login with single sign-on (sso.enable, with Traefik), otherwise "vpn" for the admin group ("none" without the VPN). Never "public" without the login: it has no login of its own.
+<a id="storage.longhorn.ui"></a>
+- **`storage.longhorn.ui`**: Longhorn's web UI (volumes and backups: it can delete them) at https://longhorn.&lt;domain&gt; (on Kubernetes; docs: Services, "The platform's web UIs").
+<a id="storage.longhorn.ui.enable"></a>
+- **`storage.longhorn.ui.enable`**: Route it.
+  <br>*boolean*, default `true`
+<a id="storage.longhorn.ui.exposure"></a>
+- **`storage.longhorn.ui.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "vpn" (only VPN users), "public" (anyone) or "none" (no route). Default: "lan" behind the login with single sign-on (sso.enable, with Traefik), otherwise "vpn" for the admin group ("none" without the VPN). Never "public" without the login: it has no login of its own.
   <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
-<a id="longhorn.ui.login"></a>
-- **`longhorn.ui.login`**: Behind nixlab's login (with exposure "lan" or "public"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.
+<a id="storage.longhorn.ui.login"></a>
+- **`storage.longhorn.ui.login`**: Behind nixlab's login (with exposure "lan" or "public"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.
   <br>*null or boolean*, default `null`
-<a id="longhorn.ui.vpnGroups"></a>
-- **`longhorn.ui.vpnGroups`**: With exposure = "vpn": only these VPN groups' users get in. Default: [ "admin" ].
+<a id="storage.longhorn.ui.vpnGroups"></a>
+- **`storage.longhorn.ui.vpnGroups`**: With exposure = "vpn": only these VPN groups' users get in. Default: [ "admin" ].
   <br>*null or (list of string)*, default `null`
 
 

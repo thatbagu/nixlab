@@ -40,11 +40,11 @@ graph TD
 
 ## nixlab and your repo
 
-nixlab is a library flake. Your deployment is a separate, small repo, made with `nix flake init -t github:thatbagu/nixlab/v0.39.0`. Its `flake.nix` is one call:
+nixlab is a library flake. Your deployment is a separate, small repo, made with `nix flake init -t github:thatbagu/nixlab/v0.40.0`. Its `flake.nix` is one call:
 
 ```nix
 # flake.nix
-inputs.nixlab.url = "github:thatbagu/nixlab/v0.39.0";
+inputs.nixlab.url = "github:thatbagu/nixlab/v0.40.0";
 outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 ```
 
@@ -197,7 +197,7 @@ To install Argo CD yourself instead, or into an existing cluster, set `modules.k
 
 - Every app **auto-syncs, self-heals and prunes**. Removing a resource from Nix deletes it from the cluster. Manual `kubectl` edits are reverted.
 - **An app no longer rendered** — turned off in `vars.nix`, or its file removed — goes with what it deployed, not only its Application. Every Application has Argo CD's background finalizer.
-- **Longhorn doesn't auto-sync.** A push reaches storage only as a safe step: one minor version at a time, with every volume healthy. The master's `nixlab-longhorn-update` checks that before syncing it (`longhorn.autoUpdate`, see [Longhorn upgrades](./services.md#longhorn-upgrades)). Its chart's uninstall Job is filtered out of the render, and it opts out of the finalizer, so turning Longhorn off leaves it in place.
+- **Longhorn doesn't auto-sync.** A push reaches storage only as a safe step: one minor version at a time, with every volume healthy. The master's `nixlab-longhorn-update` checks that before syncing it (`storage.longhorn.autoUpdate`, see [Longhorn upgrades](./services.md#longhorn-upgrades)). Its chart's uninstall Job is filtered out of the render, and it opts out of the finalizer, so turning Longhorn off leaves it in place.
 - **PersistentVolumeClaims, CRDs, Namespaces and the Gateway** carry `Prune=false,Delete=false`. Argo CD never deletes storage, a CRD (which would delete every resource of that kind), a namespace or the Gateway, whether by pruning or with its app. The Gateway API's admission policy carries the same protection, since it stays with its CRDs.
 - `syncWave` orders the apps: storage and MetalLB first (0), then MetalLB's config and the gateway (1), the DNS server and cert-manager (2), DNS records and issuers (3), and the VPN and apps last (4).
 
@@ -311,7 +311,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | the monitoring namespace's charts (`modules/k8s/platform/core/monitoring.nix`): the light flavor's prometheus chart, or kube-prometheus-stack | Prometheus and Alertmanager on `monitoring.node` (`modules/nixos/native/monitoring`), the exporters on every node |
+| Runs | the monitoring namespace's charts (`modules/k8s/platform/core/monitoring.nix`): the light flavor's prometheus chart, or kube-prometheus-stack | Prometheus and Alertmanager on `monitoring.node` (`modules/core/monitoring/prometheus`), the exporters on every node |
 | Its own rules | its flavor's own rules, plus the GitOps controller in use's alerts | `nixlab.nodes`: `NodeDown`, `NodeFilesystemAlmostFull`, the essentials' `NodeSystemdUnitFailed`, its `Watchdog` |
 | Secrets | the Secret, mounted at `/etc/alertmanager/secrets/alertmanager-notifications/` | systemd credentials |
 | Scrapes a node | node-exporter as a DaemonSet (the host's root at `/host/root`), smartctl at each Kubernetes node's address | each node's address (localhost on its own) |
@@ -336,7 +336,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | a [pod](./glossary.md#pod) in `wireguard-system` (`modules/k8s/platform/vpn/`): `wg0.conf` from a template its init container fills in with the keys present | `wg0` on `vpn.node` (`modules/nixos/native/vpn`), from a sops template |
+| Runs | a [pod](./glossary.md#pod) in `wireguard-system` (`modules/k8s/platform/vpn/`): `wg0.conf` from a template its init container fills in with the keys present | `wg0` on `vpn.node` (`modules/core/vpn/wireguard`), from a sops template |
 | Per-peer chain | in the pod's own `FORWARD` (its network namespace) | in the node's `FORWARD` (iptables-nft, beside the NixOS firewall's nftables table), plus the gateway's ports on the same node, per peer, in the NixOS firewall's input rules |
 | VPN-only sites | the pod's Caddy, each site with its own certificate, proxying to the app's Service | the gateway's Caddy on the same node, proxying to the app's node |
 | Single sign-on | Dex in the pod, behind its Caddy, which vouches for each user by address | none |

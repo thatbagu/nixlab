@@ -1421,4 +1421,20 @@ in
             "gateway";
       };
   };
+  # The official library/nextcloud image's own layout (chartDir above,
+  # mounted whole: the same single volume a Docker Compose setup typically
+  # binds there too) needs no override. Other distributions (the Nextcloud
+  # AIO appliance, linuxserver.io's own image) lay files out differently
+  # enough that getting it wrong would silently corrupt an install: left
+  # out until that's researched properly, rather than guessed at. Its
+  # database is PostgreSQL, a server, not a plain file: meta.dbRestore
+  # above is its load path (nextcloud-restore). After an import, the same
+  # step a runtime switch takes once its data is in place (nextcloud-
+  # restored, native and its NixOS image; the "ops" sidecar, its chart):
+  # maintenance mode off, a new data fingerprint, its files rescanned
+  # (their paths may be new to this install) and its repair.
+  import = {
+    database = "postgres";
+    after = "occ maintenance:mode --off && occ maintenance:data-fingerprint && occ files:scan --all && occ maintenance:repair";
+  };
 }

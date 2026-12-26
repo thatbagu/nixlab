@@ -21,9 +21,9 @@ This part is for you if you already run a homelab somewhere else and want to mov
 | Docker Compose (also Portainer, Dockge, Komodo) | [Coming From Docker Compose](./coming-from-docker-compose.md) |
 | Unraid | [Coming From Unraid](./coming-from-unraid.md) |
 | TrueNAS SCALE | [Coming From TrueNAS SCALE](./coming-from-truenas.md) |
-| Synology | [Bringing Your Data](./importing-data.md): each app's folder is what you copy. A guide is planned. |
-| CasaOS, Umbrel, YunoHost | Docker underneath: the same as Docker Compose. Guides are planned. |
+| Synology (Container Manager) | [Coming From Synology](./coming-from-synology.md) |
+| CasaOS, Umbrel, YunoHost, Runtipi | [Coming From App Platforms](./coming-from-app-platforms.md) |
 | Proxmox (one container or VM per app) | [Coming From Proxmox](./coming-from-proxmox.md) |
-| Kubernetes with Helm | Your charts can run as apps ([Adding Your Own Charts](./adding-charts.md)); data moves with the app's own tools or a volume copy. A guide is planned. |
+| Kubernetes with Helm (Flux or Argo CD) | [Coming From Kubernetes](./coming-from-kubernetes.md) |
 
 Commands that do the copying and mapping for you (importing an app's data, a Compose file, secrets and DNS records) are on the [roadmap](./roadmap.md). Until then, these pages show the manual way, step by step.

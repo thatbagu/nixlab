@@ -187,7 +187,7 @@
           }
         );
       withBackups = backedUp { };
-      localBackups = backedUp { longhorn.enable = false; };
+      localBackups = backedUp { storage.enable = false; };
       dumpApp = withBackups.nixidyEnv.config.applications.myapp-db-dump;
       dumpJob = lib.findFirst (o: o.kind == "CronJob") null dumpApp.objects;
       sources =

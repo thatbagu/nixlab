@@ -37,16 +37,18 @@ let
     };
   # Only the arguments that release takes: newer ones (secretsDir,
   # extraCatalog, ...) it would refuse. ${previousVersion} doesn't know
-  # the DNS aspect's rename (dns.enable/dns.node/dns.address) or the
-  # gateway aspect's (gateway.address, this release: docs/architecture-
-  # direction.md): its own `dns` only has provider/dnssec, and its own
-  # `gateway` only has `node` (strict submodules, refusing address/enable
+  # the DNS aspect's rename (dns.enable/dns.node/dns.address), the
+  # gateway aspect's (gateway.address) or the VPN's (vpn.address, this
+  # release: docs/architecture-direction.md): its own `dns` only has
+  # provider/dnssec, its own `gateway` only has `node`, and its own `vpn`
+  # has no `address` (strict submodules, refusing an unknown field
   # outright, not just an unknown top-level setting they could warn about
-  # and ignore), so `replace` drops today's baseVars.dns and .gateway
-  # wholesale (back to their defaults: provider/dnssec and node, unchanged
-  # either way) and `overrides` gives them back pihole.enable/piholeIp and
-  # nginxIp, for the same values. gateway.implementation isn't overridden
-  # either side: both default to "traefik".
+  # and ignore), so `replace` drops today's baseVars.dns, .gateway and
+  # .vpn wholesale (back to their defaults: provider/dnssec, node, and
+  # enable/node/subnet/groups, unchanged either way) and `overrides` gives
+  # them back pihole.enable/piholeIp, nginxIp and wireguardIp, for the
+  # same values. gateway.implementation isn't overridden either side: both
+  # default to "traefik".
   before =
     (previousMkNixlab (
       builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) (testLabArgs {
@@ -54,10 +56,12 @@ let
           pihole.enable = true;
           piholeIp = "192.168.1.250";
           nginxIp = "192.168.1.193";
+          wireguardIp = "192.168.1.194";
         };
         replace = {
           dns = { };
           gateway = { };
+          vpn = { };
         };
       })
     )).nixidyEnv.environmentPackage;

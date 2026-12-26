@@ -1,4 +1,4 @@
-# Longhorn's gated sync (longhorn.autoUpdate): which master runs it, what
+# Longhorn's gated sync (storage.longhorn.autoUpdate): which master runs it, what
 # the render tells it, the decision and the sync (run in the sandbox
 # against a stand-in kubectl), its alerts (promtool), and the bootstraps'
 # checked first Longhorn sync.
@@ -21,12 +21,12 @@ let
   longhornVersion = "v" + (import ../../pins/default.nix).charts."longhorn/longhorn".version;
   cfgOf = lab: name: lab.nixosConfigurations.${name}.config;
   hasTimer = cfg: cfg.systemd.timers ? nixlab-longhorn-update;
-  off = mkTestLab { overrides.longhorn.autoUpdate = false; };
+  off = mkTestLab { overrides.storage.longhorn.autoUpdate = false; };
   # Three masters, with Argo CD and Longhorn.
   ha = mkTestLab {
     overrides = haOverrides // {
       gitops.enable = true;
-      longhorn.enable = true;
+      storage.enable = true;
     };
   };
   annotations = lab: lab.nixidyEnv.config.applications.longhorn.annotations;
@@ -131,7 +131,7 @@ in
     ) "with the master's kubeconfig")
     (is (!(hasTimer (cfgOf labs.default "tworker"))) "not a worker")
     (is (hasTimer (master labs.flux)) "with Flux too")
-    (is (!(hasTimer (master off))) "longhorn.autoUpdate = false: none")
+    (is (!(hasTimer (master off))) "storage.longhorn.autoUpdate = false: none")
     (is (!(hasTimer (master labs.local-storage))) "without Longhorn: none")
     (is (
       lib.length (lib.filter (n: hasTimer (cfgOf ha n)) (lib.attrNames ha.nixosConfigurations)) == 1

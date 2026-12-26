@@ -30,7 +30,7 @@
 let
   d = vars._nixlab.derived;
   withKubernetes = vars.kubernetes.enable;
-  longhorn = withKubernetes && d.layers.longhorn;
+  longhorn = withKubernetes && d.layers.storage;
   masters = nixlab.nodes.masters vars;
   primary = nixlab.nodes.primaryMaster vars;
   primaryKey =

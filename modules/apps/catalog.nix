@@ -1075,6 +1075,7 @@ in
       cat.volumeErrors name
       ++ cat.versionErrors name
       ++ cat.metaErrors name
+      ++ cat.importErrors name
       ++ formErrorsOf name a
       ++ ssoErrorsOf name a
       ++ moveErrorsOf name a

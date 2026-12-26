@@ -132,6 +132,11 @@ in
       (is (lib.all (n: c.tierErrors n == [ ]) (lib.attrNames c.nixlabEntries))
         "every nixlab catalog entry's tier is valid, and meets what it needs: ${builtins.toJSON (lib.concatMap c.tierErrors (lib.attrNames c.nixlabEntries))}"
       )
+      # The import contract (lib/catalog/import.nix): every nixlab entry's
+      # own `import` is well-formed, whichever tier.
+      (is (lib.all (n: c.importErrors n == [ ]) (lib.attrNames c.nixlabEntries))
+        "every nixlab catalog entry's import section is well-formed: ${builtins.toJSON (lib.concatMap c.importErrors (lib.attrNames c.nixlabEntries))}"
+      )
       (is
         (
           lib.all (n: c.nixlabEntries.${n}.meta.tier == "popular") [

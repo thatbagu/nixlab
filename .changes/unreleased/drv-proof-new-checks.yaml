@@ -1,5 +1,0 @@
-kind: Under the hood
-body: |-
-  **`drv-proof` no longer fails a pure move for adding a check:** a check
-  only in the head side is a new test, which a pure move may add; a check
-  that disappeared (only in base) still fails it.

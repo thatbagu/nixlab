@@ -44,7 +44,7 @@ let
   };
   offsiteLab = mkTestLab {
     overrides = {
-      longhorn.enable = true;
+      storage.enable = true;
       backups = offsiteBackups;
     };
   };
@@ -159,7 +159,7 @@ in
     (is (lib.elem "sync" (
       rcloneArgs (mkTestLab {
         overrides = {
-          longhorn.enable = true;
+          storage.enable = true;
           backups = offsiteBackups // {
             appendOnly = false;
           };

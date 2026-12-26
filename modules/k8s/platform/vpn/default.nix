@@ -1,5 +1,5 @@
 # The VPN on Kubernetes (vpn.enable): WireGuard in a pod of its own in the
-# wireguard namespace, at wireguardIp, with Caddy for the VPN-only sites and
+# wireguard namespace, at vpn.address, with Caddy for the VPN-only sites and
 # single sign-on beside it. Who the peers are, what each may reach, their
 # client configs and the VPN-only sites are the VPN's, the same natively
 # (core/vpn/); the pod's pieces, by concern:
@@ -190,7 +190,7 @@ let
     };
   };
 
-  # The LoadBalancer Service: WireGuard's port at wireguardIp.
+  # The LoadBalancer Service: WireGuard's port at vpn.address.
   serviceResource = {
     apiVersion = "v1";
     kind = "Service";

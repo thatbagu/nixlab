@@ -114,7 +114,7 @@ let
       else
         null;
     longhornBackups =
-      if derived.layers.longhorn && b.enable then
+      if derived.layers.storage && b.enable then
         {
           inherit (cleanup.backups) delete afterDays;
           immutable = b.immutable.days > 0;

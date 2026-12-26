@@ -32,7 +32,7 @@ let
       ingress.enable = true;
       edge.enable = true;
       certManager.enable = true;
-      longhorn.enable = true;
+      storage.enable = true;
       vpn.enable = true;
       gitRepository = "http://192.168.1.1:8000/rendered.git";
     };
@@ -69,7 +69,7 @@ let
         network.stack = "cilium";
         metallb.enable = false;
         nodes.tmaster.address = "192.168.1.1";
-        longhorn.enable = false;
+        storage.enable = false;
         vpn.enable = false;
       };
     };

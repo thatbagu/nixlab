@@ -302,7 +302,7 @@ mkVmTest {
       ];
     }
   ]
-  ++ lib.optionals (overrides.longhorn.enable or true) [
+  ++ lib.optionals (overrides.storage.enable or true) [
     {
       name = "Longhorn's first sync went through without help";
       # (Retried: on a slow runner etcd can stall long enough for k3s to

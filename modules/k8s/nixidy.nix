@@ -333,7 +333,7 @@ in
   };
 
   # nixlab's LoadBalancer Services (at gateway.address, dns.address,
-  # wireguardIp, Helm charts' included) get no NodePorts when the load
+  # vpn.address, Helm charts' included) get no NodePorts when the load
   # balancer doesn't need them (network/default.nix lbNodePorts): a
   # NodePort answers on every node, from anywhere, around the firewall's
   # input rules.
