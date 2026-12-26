@@ -2,22 +2,16 @@ kind: New
 body: |-
   **Works with your coding agent, task by task.** A new `skills/nixlab/`
   Agent Skill (`SKILL.md`, one recipe file per task, loaded on demand)
-  covers the everyday jobs in a lab repo:
-  - adding a catalog app;
-  - writing your own app (`nixlab.webApp`/`nixlab.app`/`composeApp`/
-    `chartApp`: when to use which);
-  - switching an app's runtime with its data;
-  - importing data from Docker or another platform (`nixlab import
-    data`);
-  - debugging a failing app (`status`, `logs`, `doctor`);
-  - restoring a backup (`nixlab restore`);
-  - adding a node (`nixlab add-node`).
-
-  Every recipe ends with the same "never without asking" rule as
-  `AGENTS.md`'s: the commands that wipe a disk or a machine, delete or
-  replace data, rekey, touch secrets, or carry a `--force` flag. A unit
-  test (`tests/unit/skill.nix`) keeps every `nixlab <command>` the skill
-  names real, and every docs link it gives resolving to a page that
-  exists, the same way `template/AGENTS.md`'s own test does. README.md
-  and Getting Started each get a short "Set up nixlab with your coding
-  agent" block: how to install the skill, and an example prompt.
+  covers the everyday jobs in a lab repo: adding a catalog app, writing
+  your own app (`nixlab.webApp`, `nixlab.app`, `composeApp` or `chartApp`,
+  and when to use which), switching an app's runtime with its data,
+  importing data from Docker or another platform (`nixlab import data`),
+  debugging a failing app (`status`, `logs`, `doctor`), restoring a backup
+  (`nixlab restore`) and adding a node (`nixlab add-node`). Every recipe
+  ends with the same "never without asking" rule as `AGENTS.md`'s: the
+  commands that wipe a disk or a machine, delete or replace data, rekey,
+  touch secrets, or carry a `--force` flag. A unit test
+  (`tests/unit/skill.nix`) keeps every `nixlab <command>` the skill names
+  real and every docs link it gives resolving. README.md and Getting
+  Started each get a short "Set up nixlab with your coding agent" block:
+  how to install the skill, and an example prompt.
