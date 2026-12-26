@@ -179,8 +179,22 @@ mkVmTest {
               "[ -s ${native}/${marker} ]";
         }
         {
+          # Retried, not a bare succeed: the health check above answers
+          # once the app is listening at all, not once every route is
+          # registered (Immich's own admin-sign-up, behind its auth
+          # module, can still be a moment behind it) - no existing
+          # timeout raised, just this one step's own patience, where it
+          # had none.
           desc = "its own check";
-          succeed = check { inherit base native; };
+          succeed = ''
+            for _ in $(seq 1 30); do
+              if ${check { inherit base native; }}; then
+                exit 0
+              fi
+              sleep 2
+            done
+            exit 1
+          '';
         }
       ];
     }
