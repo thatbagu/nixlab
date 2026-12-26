@@ -17,6 +17,13 @@ rec {
   # The marker repository, next to them (a dot: no volume's repository is
   # named so).
   markerOf = { namespace, name }: "${namespace}-${name}.handover";
+  # Where an entry's native side lives, as the marker's `place` (script.nix):
+  # its node (apps.<name>.node), or "nas" (stateOn = "nas": the same NFS
+  # data, wherever it's mounted, isn't a move). Used from Kubernetes to name
+  # the native node a retire hands its data to (place is "kubernetes" there
+  # already, one identity for the whole cluster; a native place needs its
+  # own, since more than one can be "native" - moving an app between them).
+  placeOf = entry: if entry.stateOn == "nas" then "nas" else entry.node;
   # Natively, before per-volume repositories: one per app, every path in it
   # (their absolute paths). Still read: its snapshots count as the app's
   # data being somewhere (takeover waits for it).

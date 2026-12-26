@@ -29,7 +29,17 @@ Change `apps.<name>.runtime` (or your `nixlab.app`'s `runtime`) and push: the la
 
 **Watching it:** `nixlab status` lists handovers in progress (a node's takeover or retire step that isn't simply done, a takeover waiting in a pod, a retire Job not done). Natively, `/run/nixlab/handover/<app>.<step>` says what each step last did, and with monitoring on, the nodes write `nixlab_handover_waiting` (with its `reason`), `nixlab_handover_conflict` and `nixlab_handover_failed`. On Kubernetes, `kubectl -n <app> logs <pod> -c nixlab-handover` and `kubectl -n <app> logs job/<app>-handover-<hash>`.
 
-**Not covered yet:** moving a native app between nodes without the NAS (its data stays on the old node), entries from a Helm chart (their volumes are the chart's), and `migrate` steps.
+**Not covered yet:** entries from a Helm chart (their volumes are the chart's), and `migrate` steps.
+
+## Moving a native app between nodes
+
+The same [handover](./glossary.md#handover) carries an app's data between two native nodes, not only between native and Kubernetes: change `apps.<name>.node` (or your `nixlab.app`'s `node`) and push. There's no command to run, and nothing extra to turn on: it needs the same per-app backups to S3 as a runtime switch, and it works with no Kubernetes in the lab at all (see [Without Kubernetes](./without-kubernetes.md#moving-an-app-between-machines)).
+
+**What happens** is exactly steps 1-3 above, between the node it leaves and the node it reaches instead of between native and Kubernetes: the old node's `nixlab-handover-retire-<app>` unit (at once and every 15 minutes, while the app isn't assigned to it any more) takes a final snapshot once the app has stopped there and writes the marker naming the new node; the new node's `nixlab-handover-<app>` unit restores it before the app starts. The marker and conflict rules are the same (a path with data of its own while a handover waits for it is a conflict; nothing is ever restored over live data), and so is `nixlab status`'s visibility. Moving an app back later works the same way, in the other direction.
+
+**The old node must be up to retire the app.** If it's down (or gone for good), nothing hands the data over: the new node's takeover waits, then holds (`NixlabHandoverWaiting`/`NixlabHandoverStuck`), and **never starts the app empty**. Bring the old node back to let it retire normally, or, if it's gone for good, restore the app's latest backup onto the new node yourself (`nixlab restore <app>`, see [Restoring one app](./backups.md#restoring-one-app)) and then clear the stale marker the same way as any other conflict (above): delete the marker repository (`<target>/volsync/<namespace>-<app>.handover`), or set `apps.<name>.fresh = true` for that one move.
+
+**Data on the NAS** (`stateOn = "nas"`) needs none of this: moving the app to another node only moves the mount, as it always did.
 
 ### Switches (`move`)
 

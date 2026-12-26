@@ -81,14 +81,19 @@ let
   ) backupVolumes;
   # The runtime switch (modules/apps/handover/app.nix): the bucket's keys and
   # restic's password in each handed-over app's namespace, for its takeover
-  # (or, once it runs natively, its retire Job).
-  handoverSecrets = lib.concatMap (
-    e:
-    credentialsIn {
-      inherit (e) namespace;
-      inherit (nixlab.appHandover) secretName;
-    } credentialKeys
-  ) (lib.attrValues config.nixlab.handovers);
+  # (or, once it runs natively, its retire Job). Without Kubernetes at all,
+  # an entry still exists (a pure-native lab, or moving a native app
+  # between nodes), but it has no Kubernetes side to deliver this Secret
+  # to: nothing to declare here.
+  handoverSecrets = lib.optionals vars.kube (
+    lib.concatMap (
+      e:
+      credentialsIn {
+        inherit (e) namespace;
+        inherit (nixlab.appHandover) secretName;
+      } credentialKeys
+    ) (lib.attrValues config.nixlab.handovers)
+  );
   # Native apps' backups (modules/nixos/native/apps): their nodes read the
   # shared credentials themselves, which a Kubernetes volume's backup may
   # not declare (none backed up on Kubernetes, or no Kubernetes at all).

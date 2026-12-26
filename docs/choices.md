@@ -16,7 +16,8 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 |---|---|---|
 | Apps run | as pods on k3s, or natively per app | natively: NixOS services or Podman containers |
 | Gateway | Traefik (in the cluster) | Caddy on the first master |
-| Failover | pods move when a node dies | none: a dead machine's apps are down until you move them |
+| Failover | pods move when a node dies | still no: a dead machine's apps are down until you move them yourself |
+| Moving an app to another machine | automatic (the scheduler) | yes, through the same [handover](./glossary.md#handover) as a runtime switch: change its `node` and push, its data carried (a live machine only: a dead one can't retire it, so the new one refuses to start empty - see [Moving a native app between nodes](./catalog-entries-switching.md#moving-a-native-app-between-nodes)) |
 | Data on a lost machine | Longhorn: on several machines already, so it's still there | on that machine only: a replacement restores it from its backup |
 | Placement | the scheduler | you, per app (`node`) |
 | Storage | Longhorn or local-path volumes | plain directories under `/persist` |
