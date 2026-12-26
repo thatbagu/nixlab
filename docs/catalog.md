@@ -59,8 +59,9 @@ Every lab runs these already: a swappable provider of a core service (its own se
 
 | Part | What it is | How it's chosen |
 |---|---|---|
-| [Authelia](https://www.authelia.com/) | Your own password and a second factor (TOTP or passkeys) for single sign-on, on Kubernetes or natively. | sso.provider = "authelia"; Alternatives: Dex. |
-| [Dex](https://dexidp.io/) | Zero-click single sign-on over the VPN: vouches for a connected VPN user by address, no password of its own. | sso.provider = "dex"; Alternatives: Authelia. |
+| [Authelia](https://www.authelia.com/) | Your own password and a second factor (TOTP or passkeys) for single sign-on, on Kubernetes or natively. | sso.provider = "authelia"; Alternatives: Dex, Kanidm. |
+| [Dex](https://dexidp.io/) | Zero-click single sign-on over the VPN: vouches for a connected VPN user by address, no password of its own. | sso.provider = "dex"; Alternatives: Authelia, Kanidm. |
+| [Kanidm](https://kanidm.com/) | Your own generated password, plus a passkey or TOTP as a credential of its own (not only a second factor), on Kubernetes or natively. | sso.provider = "kanidm"; Alternatives: Authelia, Dex. |
 
 
 ## Catalog Apps

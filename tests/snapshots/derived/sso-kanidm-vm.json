@@ -78,15 +78,15 @@
   },
   "cloudflare": false,
   "core": {
+    "dns": {
+      "address": null,
+      "node": null
+    },
     "gateway": {
       "address": null,
       "node": null
     },
     "monitoring": {
-      "address": null,
-      "node": null
-    },
-    "pihole": {
       "address": null,
       "node": null
     },
@@ -179,14 +179,14 @@
     "podCidr": "10.42.0.0/16",
     "serviceLb": false
   },
+  "gatewayImplementation": "traefik",
   "gitRepository": "https://github.com/youruser/nixlab.git",
   "gitopsEngine": "argocd",
-  "ingressImplementation": "traefik",
   "ipPools": {
+    "dns": "192.168.1.250",
+    "gateway": "192.168.1.193",
     "lanGateway": null,
     "metallb": "192.168.1.192/26",
-    "nginxExternal": "192.168.1.193",
-    "pihole": "192.168.1.250",
     "wireguard": "192.168.1.194"
   },
   "isNode": {
@@ -204,11 +204,11 @@
   },
   "layers": {
     "certManager": true,
+    "dns": false,
     "gitops": false,
     "ingress": true,
-    "longhorn": false,
     "metallb": true,
-    "pihole": false,
+    "storage": false,
     "vpn": true
   },
   "monitoring": {
@@ -271,7 +271,6 @@
   "nativeVpn": false,
   "networkPolicies": true,
   "networkStack": "flannel",
-  "piholeIp": "192.168.1.250",
   "renderedBranch": "k8s-rendered",
   "single": false,
   "singleNode": null,
@@ -307,6 +306,7 @@
       "__functionArgs": {},
       "__functor": "<function>"
     },
+    "requireMfa": false,
     "reservedUsers": [
       "admin",
       "nixlab"
@@ -407,7 +407,7 @@
       "exposure": "none",
       "host": "longhorn.yourdomain.example.com",
       "login": false,
-      "setting": "longhorn.ui",
+      "setting": "storage.longhorn.ui",
       "vpnGroups": null
     },
     "prometheus": {

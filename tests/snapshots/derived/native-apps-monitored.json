@@ -293,6 +293,7 @@
       "__functionArgs": {},
       "__functor": "<function>"
     },
+    "requireMfa": true,
     "reservedUsers": [
       "admin",
       "nixlab"
