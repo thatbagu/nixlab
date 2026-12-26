@@ -45,7 +45,7 @@ jobs:
     # Never on a fork's pull request (github.event.pull_request is unset on
     # a push, so the first branch of the || always wins there).
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
     timeout-minutes: 60
     # To push the fixed commit back (this job's own checkout uses
     # RENOVATE_TOKEN, but the job's GITHUB_TOKEN permissions should match

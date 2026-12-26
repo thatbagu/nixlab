@@ -1,0 +1,7 @@
+kind: Docs
+body: |-
+  **The roadmap says what 1.0 means:** stable settings and catalog format
+  (later renames come with a migration), proven on real hardware in both
+  ways to run, verified container images, growing and shrinking between one
+  machine and a cluster without reinstalling, and a launch with its first
+  outside feedback addressed. It shows on the About page too.
