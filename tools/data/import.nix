@@ -352,7 +352,7 @@ mkTool {
 
     # --- apply: natively -------------------------------------------------------
     if [[ -n "$native" ]]; then
-      node=$(jq -r '.node' <<<"$native"); name=$(jq -r '.name' <<<"$native"); unit=$(jq -r '.unit' <<<"$native")
+      node=$(jq -r '.node' <<<"$native"); unit=$(jq -r '.unit' <<<"$native")
       host=$(node_address "$node")
       on "$host" "sudo systemctl stop $(printf '%q' "$unit")" || die "couldn't stop $unit on $node."
       while IFS=$'\t' read -r vol srcPath size; do
