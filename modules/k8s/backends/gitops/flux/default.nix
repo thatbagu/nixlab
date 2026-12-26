@@ -9,6 +9,9 @@
   homepage = "https://fluxcd.io/";
   # homarr-labs/dashboard-icons' svg/flux-cd.svg (pins/default.nix icons).
   icon = "flux-cd";
+  # standard (docs/catalog-entries.md, "Core provider tiers"): Argo CD is
+  # GitOps' core engine.
+  tier = "standard";
   # Flux itself and flux-apps/, as a nixidy module (self-gated on vars.flux).
   module = ./app.nix;
 

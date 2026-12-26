@@ -322,7 +322,7 @@ in
           sso = mkOption {
             type = types.nullOr types.bool;
             default = null;
-            description = "Single sign-on for the app, for those with an SSO column in the catalog (docs: SSO): its OIDC client registered with Dex and its login set up. Default: on with sso.enable, on Kubernetes. false: off.";
+            description = "Single sign-on for the app, for those with an SSO column in the catalog (docs: SSO): its OIDC client registered with the selected provider (sso.provider) and its login set up. Default: on with sso.enable, on Kubernetes. false: off.";
           };
           kubernetes = mkOption {
             type = types.attrsOf types.anything;

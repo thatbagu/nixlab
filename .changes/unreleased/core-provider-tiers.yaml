@@ -1,0 +1,22 @@
+kind: New
+body: |-
+  **Core provider tiers**, the same idea as a catalog entry's `meta.tier`
+  (`docs/catalog-entries.md`, "Catalog tiers"), now for the lab's own core
+  services behind one interface: DNS (`dns.provider`), single sign-on
+  (`sso.provider`), the gateway (`gateway.implementation`), GitOps
+  (`gitops.engine`) and the pod network (`network.stack`). Each provider's
+  own data (`tier` in its `contract.nix` or `meta.nix`) says `"core"` (the
+  layer's default; exactly one, checked by a test) or `"standard"` (every
+  other provider, just as supported):
+    - Pi-hole (DNS), Authelia (single sign-on), Traefik and Caddy (the
+    gateway's Kubernetes and native sides), Argo CD (GitOps) and flannel
+    (the pod network) are core.
+    - Blocky, AdGuard Home and Technitium DNS Server, Dex, Cilium's gateway,
+    Flux and Cilium (the pod network) are standard.
+    - A new provider defaults to `"standard"` (`docs/catalog-entries.md`,
+    "Core provider tiers").
+
+  The website's [Apps page](https://nixlab.sh/apps.html) shows it on every
+  "Built in" card (a new Tier filter value, next to apps' own "popular"
+  and "standard"), and `docs/choices.md`'s provider tables lead with each
+  layer's core provider.

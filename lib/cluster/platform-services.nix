@@ -260,7 +260,7 @@
       switch = "vpn.enable";
       namespace = "wireguard";
       title = "VPN";
-      description = "WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex.";
+      description = "WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex (sso.provider = \"dex\").";
       homepage = "https://www.wireguard.com/";
       icon = "wireguard";
     };

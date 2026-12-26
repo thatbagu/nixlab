@@ -116,7 +116,7 @@ Each one has a route of its own, no `kubectl port-forward` needed:
 
 Longhorn, Prometheus and Alertmanager have no login of their own, and Longhorn's UI can delete volumes and backups, Alertmanager's silence alerts. So:
 
-- **With single sign-on** (`sso.enable`, with Traefik), they're on `lan` behind nixlab's login: the first visit sends you to Dex, which signs in the `admin` group's VPN users (connect to the VPN for that; the session then works from your LAN too, for a week). Anyone else gets no further than the login, signed in or not. An identity (`ssoUser`) an admin shares with a device outside the admin group is left out, with a warning naming them: give admin devices an `ssoUser` of their own.
+- **With single sign-on** (`sso.enable`, with Traefik), they're on `lan` behind nixlab's login: the first visit sends you to the identity provider, which signs in the `admin` group's VPN users - automatically over the VPN with Dex, or with your password and second factor with Authelia (the default; connect to the VPN first either way; the session then works from your LAN too, for a week). Anyone else gets no further than the login, signed in or not. An identity (`ssoUser`) an admin shares with a device outside the admin group is left out, with a warning naming them: give admin devices an `ssoUser` of their own.
 - **Without it**, they're only for the `admin` group, over the VPN (`exposure = "vpn"`, `vpnGroups = [ "admin" ]`); without the VPN, they have no route.
 - **Never public without the login**: `exposure = "public"` for one of them is refused unless it's behind the login (`login = true`, which needs `sso.enable`).
 
@@ -235,13 +235,13 @@ The Cloudflare credentials are the same ones used by cert-manager.
 **Image:** `lscr.io/linuxserver/wireguard`, pinned to a tag and digest  
 **IP:** `vars.vpn.address`
 
-The WireGuard pod runs two containers (three with [SSO](./sso.md): Dex, the OIDC provider, next to Caddy):
+The WireGuard pod runs two containers (three with [SSO](./sso.md) and `sso.provider = "dex"`: Dex, the OIDC provider, next to Caddy - Authelia, the default, is a standalone deployment of its own, not a third container here):
 
 **wireguard container**: the VPN server itself. The server config (`wg0.conf`) is generated from a template in a ConfigMap. An init container fills in the server private key and user public keys from the `wireguard-secrets` Secret (delivered from `secrets.yaml` by the `nixlab-secrets` app). A user whose public key isn't in that Secret yet (or isn't a WireGuard key) is left out, with a warning in the init container's log (`kubectl -n wireguard-system logs deploy/wireguard -c setup-config`), and everyone else connects; restart the pod once the key is there. Without the server's private key the pod doesn't start. The pod template carries a checksum of that ConfigMap, so adding a user or changing the Caddyfile restarts the pod automatically.
 
 The server enforces per-peer access: non-admin peers may only use Pi-hole DNS (port 53), the Caddy proxy and their group's `allowedNetworks` (see [WireGuard VPN](./wireguard.md#access-groups)).
 
-**[Caddy](https://caddyserver.com/) sidecar** (with [SSO](./sso.md) or an app with `exposure = "vpn"`): Caddy terminates HTTPS on port 443 of the WireGuard pod's IP (`10.0.100.1` inside the VPN). It serves each vpn app's host only to VPN users' addresses (or, with `vpnGroups`, those groups'), proxying to the app's Service, and with SSO it vouches for VPN users to Dex by their address. Everyone else gets a 403.
+**[Caddy](https://caddyserver.com/) sidecar** (with [SSO](./sso.md) or an app with `exposure = "vpn"`): Caddy terminates HTTPS on port 443 of the WireGuard pod's IP (`10.0.100.1` inside the VPN). It serves each vpn app's host only to VPN users' addresses (or, with `vpnGroups`, those groups'), proxying to the app's Service, and with `sso.provider = "dex"` it vouches for VPN users to Dex by their address (Authelia, the default, asks for a password and a second factor instead; it isn't reached through this Caddy). Everyone else gets a 403.
 
 Its certificates are issued by cert-manager in `wireguard-system` (one per vpn app's host, and `sso-tls` for `auth.<vars.domain>`): Caddy can't mount Secrets from the apps' namespaces. Until one is issued (Let's Encrypt down, a rate limit), the pod starts anyway (WireGuard doesn't need them) and Caddy serves only the sites whose certificate is there; it restarts by itself when one appears or is renewed.
 

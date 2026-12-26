@@ -13,4 +13,9 @@
   homepage = "https://traefik.io/traefik/";
   # homarr-labs/dashboard-icons' svg/traefik.svg (pins/default.nix icons).
   icon = "traefik";
+  # core (docs/catalog-entries.md, "Core provider tiers"): gateway.implementation's
+  # default, and the Kubernetes side of the gateway's core (Caddy is the
+  # native side's, ../../caddy/meta.nix). A test checks exactly one per
+  # runtime is core (tests/unit/core-gateway.nix).
+  tier = "core";
 }

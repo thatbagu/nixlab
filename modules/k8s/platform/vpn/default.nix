@@ -253,7 +253,7 @@ in
       )
     );
     default = { };
-    description = "OIDC clients registered with Dex, by client id.";
+    description = "OIDC clients registered with the selected identity provider, by client id.";
   };
 
   config.nixlab.sso.clients = lib.mkIf vars.features.sso (

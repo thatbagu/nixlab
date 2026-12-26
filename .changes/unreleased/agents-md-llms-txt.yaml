@@ -7,10 +7,10 @@ body: |-
   asking" list for the commands that wipe a disk or a machine, delete
   data, or touch secrets, derived from the CLI's own command list so it
   can't drift. The website also publishes:
-  - **`llms.txt`** and **`llms-full.txt`** (<https://llmstxt.org>),
+    - **`llms.txt`** and **`llms-full.txt`** (<https://llmstxt.org>),
     generated at site build from `docs/SUMMARY.md`, no hand-kept list
     of pages.
-  - **Every docs page as plain markdown too**
+    - **Every docs page as plain markdown too**
     (`https://nixlab.sh/docs/<page>.md`), so llms.txt's links (and an
     agent reading one directly) land on markdown, not HTML.
-  - A new "Using a coding agent" section in Getting Started.
+    - A new "Using a coding agent" section in Getting Started.

@@ -134,6 +134,20 @@
         in
         lib.all (e: lib.all (f: e ? ${f}) g.interface) (lib.attrValues g.engines)
       ) "every GitOps engine provides the whole interface (gitops/default.nix)")
+      (is (
+        let
+          g = import ../../modules/k8s/backends/gitops { inherit lib; };
+        in
+        lib.all (
+          e:
+          lib.elem e.tier [
+            "core"
+            "standard"
+          ]
+        ) (lib.attrValues g.engines)
+        && lib.count (e: e.tier == "core") (lib.attrValues g.engines) == 1
+        && g.engines.argocd.tier == "core"
+      ) "Core provider tiers: exactly one GitOps engine is core, Argo CD (gitops.engine's default)")
       # Cilium's gateway: NixOS' reverse-path filter drops its proxy's traffic
       # to the pods (off with Cilium, loose with flannel), and switching back to
       # Traefik frees the address Cilium's Service holds.
@@ -185,6 +199,20 @@
         in
         lib.all (st: lib.all (f: st ? ${f}) n.interface) (lib.attrValues n.stacks)
       ) "every network stack provides the whole interface (network/default.nix)")
+      (is (
+        let
+          n = import ../../modules/k8s/backends/network { inherit lib; };
+        in
+        lib.all (
+          st:
+          lib.elem st.tier [
+            "core"
+            "standard"
+          ]
+        ) (lib.attrValues n.stacks)
+        && lib.count (st: st.tier == "core") (lib.attrValues n.stacks) == 1
+        && n.stacks.flannel.tier == "core"
+      ) "Core provider tiers: exactly one network stack is core, flannel (network.stack's default)")
       (is (
         let
           light =

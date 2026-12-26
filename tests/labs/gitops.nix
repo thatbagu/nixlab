@@ -45,7 +45,14 @@ let
     # in). Prometheus' volume small: three Longhorn replicas on one machine.
     bootstrap-vm = bootstrapVm // {
       overrides = bootstrapVm.overrides // {
-        sso.enable = true;
+        # This VM test is Dex's own (tests/vm/bootstrap.nix: alice signs in
+        # with no password, over the VPN): sso.provider's default is
+        # Authelia now (modules/core/sso/options.nix), so pin Dex
+        # explicitly.
+        sso = {
+          enable = true;
+          provider = "dex";
+        };
         monitoring = {
           enable = true;
           storage = "1Gi";
