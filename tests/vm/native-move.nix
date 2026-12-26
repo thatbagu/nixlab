@@ -74,49 +74,42 @@ let
     extraAppModules = [ (appOn "tworker") ];
   };
   dataDir = "/var/lib/nixlab/mover/data";
-  # Whether mover is assigned to `name` in `l` - a plain Nix value, from
-  # `l`'s own (already built) render, not the VM test's own `config`:
-  # reading alsoSystem's own option (config.nixlabTest.*) from the same
-  # module that also gives it (through `imports`, two levels up: the
-  # test framework's own `nodes.<name>` submodule) is an infinite
-  # recursion (`nodes.<name>._module.freeformType` needs this module's
-  # own `config` to know its options, which needs `imports`, which
-  # can't need `config` back).
-  moverOn = l: name: l.nixidyEnv.config.nixlab.nativeApps.mover.node == name;
-  machine =
-    name:
-    {
-      imports = [
-        (vmNode lab name {
-          cores = 2;
-          persist = 1024;
-        })
-        (alsoSystem {
-          option = "node";
-          value = "before";
-          inherit lab;
-          to = {
-            value = "after";
-            lab = movedLab;
-          };
-          etc = "moved";
-          inherit name;
-          # Preloaded on the switched-to (moved) system only where
-          # mover is actually assigned there (its own module gives
-          # `image`; mentioning `containers.mover` at all where it
-          # isn't - even its `imageFile` alone, under mkIf - still
-          # makes oci-containers' submodule require `image`, which
-          # would then be undefined).
-          extraModules = lib.optional (moverOn movedLab name) {
-            virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
-          };
-        })
-      ];
-      system.switch.enable = true;
-    }
-    // lib.optionalAttrs (moverOn lab name) {
-      virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
+  machine = name: {
+    imports = [
+      (vmNode lab name {
+        cores = 2;
+        persist = 1024;
+      })
+      (alsoSystem {
+        option = "node";
+        value = "before";
+        inherit lab;
+        to = {
+          value = "after";
+          lab = movedLab;
+        };
+        etc = "moved";
+        inherit name;
+      })
+    ];
+    system.switch.enable = true;
+    # Loaded into podman's own store directly (the VM has no
+    # internet), ahead of whichever system - before or after the
+    # move - ends up running mover here: unconditional, and not
+    # through virtualisation.oci-containers.containers.mover.imageFile
+    # (which, read on a system where mover's own module doesn't
+    # define that container at all - the one it moved away from,
+    # built the same way through alsoSystem's extendModules reusing
+    # this whole module - would mention "mover" there with no
+    # `image`, an incomplete container).
+    systemd.services.preload-mover-image = {
+      description = "nixlab test: load mover's image into podman ahead of time";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "podman-mover.service" ];
+      serviceConfig.Type = "oneshot";
+      script = "${pkgs.podman}/bin/podman load -i ${whoamiImage}";
     };
+  };
 in
 mkVmTest {
   name = "nixlab-native-move";

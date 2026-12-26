@@ -168,28 +168,22 @@
       w = lab.nixosConfigurations.tworker.config;
       m' = moved.nixosConfigurations.tmaster.config;
       w' = moved.nixosConfigurations.tworker.config;
-      he = lab.nixidyEnv.config.nixlab.handovers.whoami or null;
     in
     expect "no-kubernetes-multi-move" [
       (is
         (
           m.systemd.services ? nixlab-handover-whoami && !(m.systemd.services ? nixlab-handover-retire-whoami)
         )
-        "before the move: tmaster takes whoami over (it's assigned there), with no retire step for it there (DEBUG: handovers.whoami=${
-          if he == null then
-            "null"
-          else
-            "{runtime=${he.runtime}; node=${toString he.node}; stateOn=${he.stateOn};}"
-        } takeover=${lib.boolToString (m.systemd.services ? nixlab-handover-whoami)} retire=${
-          lib.boolToString (m.systemd.services ? nixlab-handover-retire-whoami)
-        })"
+        "before the move: tmaster takes whoami over (it's assigned there), with no retire step for it there"
       )
       (is
         (
           !(w.systemd.services ? nixlab-handover-whoami)
           && w.systemd.services ? nixlab-handover-retire-whoami
-          && lib.hasInfix "place='tworker'" w.systemd.services.nixlab-handover-retire-whoami.script
-          && lib.hasInfix "handto='tmaster'" w.systemd.services.nixlab-handover-retire-whoami.script
+          # lib.escapeShellArg leaves a plain word like this one
+          # unquoted: the line reads place=tworker, not place='tworker'.
+          && lib.hasInfix "place=tworker" w.systemd.services.nixlab-handover-retire-whoami.script
+          && lib.hasInfix "handto=tmaster" w.systemd.services.nixlab-handover-retire-whoami.script
         )
         "and a retire-away check for it on tworker (it isn't assigned there, so nothing to take over): harmless, nothing there to hand over"
       )
@@ -198,7 +192,7 @@
           w'.systemd.services ? nixlab-handover-whoami
           && !(w'.systemd.services ? nixlab-handover-retire-whoami)
           && lib.elem "whoami.service" w'.systemd.services.nixlab-handover-whoami.requiredBy
-          && lib.hasInfix "place='tworker'" w'.systemd.services.nixlab-handover-whoami.script
+          && lib.hasInfix "place=tworker" w'.systemd.services.nixlab-handover-whoami.script
         )
         "moved: tworker takes it over before its own unit starts, knowing its own place, with no retire-away check for it there any more"
       )
@@ -206,8 +200,8 @@
         m'.systemd.services ? nixlab-handover-retire-whoami
         && !(m'.systemd.services ? nixlab-handover-whoami)
         && !(m'.systemd.services ? podman-whoami)
-        && lib.hasInfix "place='tmaster'" m'.systemd.services.nixlab-handover-retire-whoami.script
-        && lib.hasInfix "handto='tworker'" m'.systemd.services.nixlab-handover-retire-whoami.script
+        && lib.hasInfix "place=tmaster" m'.systemd.services.nixlab-handover-retire-whoami.script
+        && lib.hasInfix "handto=tworker" m'.systemd.services.nixlab-handover-retire-whoami.script
       ) "moved: tmaster hands its data over to tworker by name (handTo), and no longer runs it")
       (is (
         # echo never moves (always on tworker): every other native node

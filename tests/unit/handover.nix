@@ -1132,21 +1132,21 @@ in
           }
         ) == takeoverPlain
       ) "place alone, same default: a plain switch's takeover script is unchanged too")
+      (is (
+        # lib.escapeShellArg leaves a plain word like this unquoted
+        # (no characters needing it): the line reads place=nodeA, not
+        # place='nodeA'.
+        lib.hasInfix "place=nodeA" move
+        && lib.hasInfix "handto=nodeB" move
+        && lib.hasInfix "write_marker \"$handto\" \"$place\" \"$id\"" move
+      ) "a move's retire hands its data over to the taker's own place (handTo), from this one (place)")
       (is
         (
-          lib.hasInfix "place='nodeA'" move
-          && lib.hasInfix "handto='nodeB'" move
-          && lib.hasInfix "write_marker \"$handto\" \"$place\" \"$id\"" move
-        )
-        "a move's retire hands its data over to the taker's own place (handTo), from this one (place) (DEBUG: place=${lib.boolToString (lib.hasInfix "place='nodeA'" move)} handto=${lib.boolToString (lib.hasInfix "handto='nodeB'" move)} write_marker=${lib.boolToString (lib.hasInfix "write_marker \"$handto\" \"$place\" \"$id\"" move)} before_role=${lib.elemAt (lib.splitString "role=" move) 0})"
-      )
-      (is
-        (
-          lib.hasInfix "place='nodeB'" moveTakeover
+          lib.hasInfix "place=nodeB" moveTakeover
           && lib.hasInfix "[ \"$m_side\" = \"$place\" ]" moveTakeover
           && lib.hasInfix "[ \"$m_side\" != \"$place\" ]" moveTakeover
         )
-        "a move's takeover checks the marker against its own place, not a generic \"native\" every native node would share (DEBUG: place=${lib.boolToString (lib.hasInfix "place='nodeB'" moveTakeover)} eq=${lib.boolToString (lib.hasInfix "[ \"$m_side\" = \"$place\" ]" moveTakeover)} neq=${lib.boolToString (lib.hasInfix "[ \"$m_side\" != \"$place\" ]" moveTakeover)})"
+        "a move's takeover checks the marker against its own place, not a generic \"native\" every native node would share"
       )
     ];
 
