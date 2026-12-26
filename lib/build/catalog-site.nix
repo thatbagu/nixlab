@@ -122,6 +122,11 @@ let
       icon = "icons/${group.${p}.icon}.svg";
       guide = "choices.html#${axis.anchor}";
       settings = null;
+      # The vars.nix line that picks it (shown and copied like an app's
+      # enable line), and the other choices for the same setting.
+      enable = ''${setting} = "${p}";'';
+      alternatives = alternativesOf p;
+      note = null;
       choice =
         let
           alternatives = alternativesOf p;
@@ -155,7 +160,11 @@ let
         icon = "icons/${svc.icon}.svg";
         guide = "platform-services.html";
         settings = null;
-        choice = "Turned on with `${svc.switch}`.";
+        enable = "${svc.switch} = true;";
+        alternatives = [ ];
+        note = svc.switchNote or null;
+        choice =
+          "Turned on with `${svc.switch}`." + lib.optionalString (svc ? switchNote) " ${svc.switchNote}";
       }
     ) platformServices.services
   );
