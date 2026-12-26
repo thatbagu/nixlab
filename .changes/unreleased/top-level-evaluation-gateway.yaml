@@ -1,0 +1,14 @@
+kind: Under the hood
+body: |-
+  **The gateway is on nixlab's top-level evaluation too**, after DNS
+  (step F of `docs/architecture-direction.md`): its settings, the native
+  Caddy gateway and the Kubernetes dispatcher are deferred modules under
+  `nixlab.modules.<class>.gateway`, and nothing imports the gateway's
+  files by name any more. Nothing you write or deploy changes:
+    - the gateway's modules read the lab from the top-level configuration
+      (`nixlab.top`) instead of module arguments threaded in through
+      `specialArgs` (9 of the 10 they read; the settings' last one goes
+      with the settings evaluation);
+    - the dispatcher moved into the feature's folder, from
+      `modules/k8s/platform/core/gateway.nix` to
+      `modules/core/gateway/dispatcher.nix`.

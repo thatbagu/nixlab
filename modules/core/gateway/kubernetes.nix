@@ -1,6 +1,6 @@
 # The gateway on Kubernetes: Traefik or Cilium's gateway
 # (gateway.implementation), through the Gateway API
-# (modules/k8s/platform/core/gateway.nix): one Gateway with an HTTPS
+# (modules/core/gateway/dispatcher.nix): one Gateway with an HTTPS
 # listener and a cert-manager certificate per host, an HTTPRoute per app
 # (lib/apps/common.nix exposeRoute), lan routes behind an ipAllowList
 # middleware (Traefik) or on the lan Gateway (Cilium), the edge proxy

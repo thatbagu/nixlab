@@ -173,14 +173,13 @@ in
   # engine's (gitops.enable, gitops.engine, gitops.ui) and the network
   # stack's (network.stack) are the same, under modules/k8s/backends/
   # (Kubernetes backends, not core services). The features already on
-  # nixlab's top-level evaluation (DNS so far: modules/top-level.nix,
+  # nixlab's top-level evaluation (DNS and the gateway so far: modules/top-level.nix,
   # docs/architecture-direction.md step F) aren't named here at all: their
   # settings come with every feature's vars modules
   # (nixlab.core.top's nixlab.modules.vars), the rest by their file until
   # each moves too.
   imports = [
     ../core/backups/options.nix
-    ../core/gateway/options.nix
     ../core/monitoring/options.nix
     ../core/sso/options.nix
     ../core/storage/options.nix
@@ -415,7 +414,8 @@ in
     # above), not here.
     # gateway.node, gateway.address and gateway.implementation: the
     # gateway aspect's own settings, declared in
-    # modules/core/gateway/options.nix (imported above), not here.
+    # modules/core/gateway/options.nix (a module of the top-level
+    # evaluation), not here.
     ingress = section "The gateway (Gateway API): https://<app>.<domain>." {
       enable = withKube "Route apps through the gateway.";
     };

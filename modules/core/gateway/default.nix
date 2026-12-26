@@ -3,8 +3,8 @@
 # and last. Which routes the lab serves, to whom, with which certificates,
 # and which names are public is decided here, once, from the evaluated
 # settings and the render; each runtime only says how its gateway runs:
-#   kubernetes.nix  Traefik or Cilium's gateway (modules/k8s/platform/core/
-#                   gateway.nix): HTTPRoutes, a listener and a certificate
+#   kubernetes.nix  Traefik or Cilium's gateway (./dispatcher.nix):
+#                   HTTPRoutes, a listener and a certificate
 #                   per host, the lan allow-list (a middleware, or the lan
 #                   Gateway), the edge proxy (edge.nix)
 #   native.nix      Caddy on gateway.node (./caddy): a site per route, its
@@ -71,21 +71,31 @@ rec {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
   };
-  # The native Caddy gateway (vars.nix kubernetes.enable = false): one line
-  # for modules/nixos/base/node.nix, no provider listing of its own to
-  # keep in sync (gateway has only the one native implementation; unlike
-  # core/dns's providers, it isn't selectable).
-  nixosModules = [ ./caddy ];
+  # The whole gateway aspect as modules of nixlab's top-level evaluation
+  # (modules/top-level.nix; docs/architecture-direction.md, step F): its
+  # settings (options.nix: nixlab.modules.vars.gateway), the native Caddy
+  # gateway (./caddy: nixlab.modules.nixos.gateway; the one native
+  # implementation, not selectable, so no provider listing of its own) and
+  # the Kubernetes dispatcher (dispatcher.nix: nixlab.modules.nixidy.gateway,
+  # which merges providers/'s own functions itself). Nothing else imports
+  # these files: node.nix, nixidy.nix and modules/vars/options.nix each
+  # import their class's collected modules, whichever features they come
+  # from.
+  topLevelModules = [
+    ./options.nix
+    ./caddy
+    ./dispatcher.nix
+  ];
   # What serves the Gateway API on Kubernetes (gateway.implementation),
   # its catalog-facing data only (title, description, homepage, icon:
   # providers/<name>/meta.nix): the same providers/ folder pattern as
   # core/dns's and core/sso's, so a new one appears on the website and in
   # gateway.implementation's enum (modules/core/gateway/options.nix) by
   # itself. Its functional side (the dispatcher's own
-  # providers/<name>/default.nix, merged by lib.mkMerge: modules/k8s/
-  # platform/core/gateway.nix) is separate, untouched by this list - and,
-  # unlike core/dns's providers, never a nixidy module of its own
-  # (kubernetesModules): see the dispatcher's own header on why.
+  # providers/<name>/default.nix, merged by lib.mkMerge: dispatcher.nix)
+  # is separate, untouched by this list - and, unlike core/dns's
+  # providers, never a nixidy module of its own: see the dispatcher's own
+  # comment on why.
   providers = lib.genAttrs (lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
   )) (p: import (./providers + "/${p}/meta.nix") { inherit lib; });

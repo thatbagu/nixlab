@@ -169,7 +169,7 @@ let
   # without a login of its own: "lan" instead, which every exposure
   # setting takes; metallb.enable = false on several nodes with flannel
   # can't serve "lan" at all, a module-level assertion of the gateway's
-  # own, modules/k8s/platform/core/gateway.nix: Cilium instead, which
+  # own, modules/core/gateway/dispatcher.nix: Cilium instead, which
   # gives services their addresses itself).
   chosen = {
     "ups-enable" = {

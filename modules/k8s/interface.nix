@@ -1,6 +1,6 @@
 # The nixlab.* options every app module writes and the platform reads, the
 # ones no single module owns (the gateway's routes are its own:
-# nixlab.gateway, platform/core/gateway.nix).
+# nixlab.gateway, modules/core/gateway/dispatcher.nix).
 { lib, ... }:
 
 {

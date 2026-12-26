@@ -33,7 +33,7 @@ The gateway: Traefik or Cilium's gateway on Kubernetes (HTTPRoutes), Caddy nativ
 - **`gateway.address`**: The gateway's address (from the MetalLB pool): every app's HTTPS.
   <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 <a id="gateway.implementation"></a>
-- **`gateway.implementation`**: What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = "cilium"; not with the edge proxy). See modules/k8s/platform/core/gateway.nix.
+- **`gateway.implementation`**: What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = "cilium"; not with the edge proxy). See modules/core/gateway/dispatcher.nix.
   <br>*one of "cilium", "traefik"*, default `"traefik"`
 <a id="gateway.node"></a>
 - **`gateway.node`**: Without Kubernetes: the node that runs the gateway (Caddy, with the status page, DDNS and the tunnel's client), by its key in nodes or its hostname (default: the first master). Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.

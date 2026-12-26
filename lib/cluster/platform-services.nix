@@ -50,7 +50,7 @@
       icon = "metallb";
     };
     gateway = {
-      file = "modules/k8s/platform/core/gateway.nix";
+      file = "modules/core/gateway/dispatcher.nix";
       apps = [
         "traefik"
         "cilium-gateway"

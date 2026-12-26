@@ -235,7 +235,7 @@ Where nixlab offers alternatives, each one implements the same small interface i
 | GitOps engine | `gitops.engine` | `modules/k8s/backends/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
 | Network stack | `network.stack` | `modules/k8s/backends/network/stacks/<stack>/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
 
-The gateway (`gateway.implementation`: Traefik or Cilium's) is two plain functions, `modules/core/gateway/providers/{traefik,cilium}/`, merged by `modules/k8s/platform/core/gateway.nix` with `lib.mkMerge` instead of a second `imports` list (which could reorder a list-typed option between them); `gateway.implementation` itself is still a hand-typed enum, not yet derived from the folder.
+The gateway (`gateway.implementation`: Traefik or Cilium's) is two plain functions, `modules/core/gateway/providers/{traefik,cilium}/`, merged by `modules/core/gateway/dispatcher.nix` with `lib.mkMerge` instead of a second `imports` list (which could reorder a list-typed option between them); `gateway.implementation` itself is still a hand-typed enum, not yet derived from the folder.
 
 `gateway.implementation` can be switched on a running cluster. The Gateway (protected from deletion) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off, because it dropped the traffic of Cilium's proxy to the pods. This is VM-tested both ways (`vm-gateway-switch`).
 
@@ -374,7 +374,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | Traefik or Cilium's gateway (`modules/k8s/platform/core/gateway.nix`): one Gateway, an HTTPS listener and a cert-manager certificate per host, an HTTPRoute per app (`lib/apps/common.nix` `exposeRoute`, which registers each route's entry), the `https-redirect` route | Caddy on `gateway.node` (`modules/core/gateway/caddy`): a site per route, `security.acme` or Caddy's internal CA, Caddy's own redirect |
+| Runs | Traefik or Cilium's gateway (`modules/core/gateway/dispatcher.nix`): one Gateway, an HTTPS listener and a cert-manager certificate per host, an HTTPRoute per app (`lib/apps/common.nix` `exposeRoute`, which registers each route's entry), the `https-redirect` route | Caddy on `gateway.node` (`modules/core/gateway/caddy`): a site per route, `security.acme` or Caddy's internal CA, Caddy's own redirect |
 | Routes | every exposure entry but `none`, nixlab's own pages included (a vpn one is served by the VPN pod's Caddy instead) | every native app with a host and a route, then the status page (a vpn one is a site at the VPN server's address on the same node) |
 | lan | `lanSources` plus the pod network (VPN users arrive masqueraded to the WireGuard pod, in-cluster callers from it), through an ipAllowList middleware (Traefik) or on the lan Gateway's Service (Cilium) | `lanSources` plus the machine itself, in each site's matcher. lan sites refuse the VPN's other peers at the VPN address |
 | Upstream | the route's Service (`http://<service>.<namespace>.svc.cluster.local:<port>`) | the app's node and port (localhost on the gateway's own) |
