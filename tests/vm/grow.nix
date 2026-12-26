@@ -94,6 +94,8 @@ let
       "whoami"
       "controller"
       "speaker"
+      "frr"
+      "frr-k8s"
     ];
   inherit (s3) mc;
   marker = "root/homelab-backup/apps/volsync/whoami-whoami.handover";
@@ -293,8 +295,12 @@ mkVmTest {
           timeout = 400;
         }
         {
-          desc = "the box's retire says so, and its copy is kept, stamped";
-          succeed = "grep -q '^whoami retire retired' /run/nixlab/handover/whoami.retire && grep -c native /persist${dataDir}/.nixlab-retired >/dev/null";
+          desc = "the box's retire handed it over";
+          succeed = "journalctl -u nixlab-handover-retire-whoami --no-pager | grep -c 'handed over to kubernetes' >/dev/null";
+        }
+        {
+          desc = "and kept its copy, stamped";
+          succeed = "cat /persist${dataDir}/.nixlab-retired >&2; grep -c native /persist${dataDir}/.nixlab-retired >/dev/null";
         }
       ];
     }
@@ -306,6 +312,7 @@ mkVmTest {
     "${k} get nodes -o wide; ${k} get pods -A -o wide"
     "${k} -n whoami get all,pvc,jobs -o wide 2>&1; ${k} -n whoami describe pods | tail -60"
     "${k} -n whoami logs -l nixlab.dev/handover=take-over --all-containers --tail=60 2>&1"
+    "cat /run/nixlab/handover/whoami.* 2>&1; find /persist/var/lib/private -maxdepth 3 2>&1 | head -20"
     "journalctl -u k3s --no-pager | tail -40"
     {
       on = "tworker";

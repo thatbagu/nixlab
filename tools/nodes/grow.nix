@@ -69,6 +69,23 @@ let
     lib.optional (addresses != [ ] && vars.metallbPool == "") "metallbPool"
     ++ map (s: s.setting) addresses;
   list = lib.concatStringsSep ", ";
+  # What it refuses, the first that holds ("" for none).
+  refusal = lib.findFirst (r: r != "") "" [
+    (lib.optionalString (
+      !single
+    ) "This lab is a cluster already (profile = \"cluster\"): add machines with nixlab add-node.")
+    (lib.optionalString (movers != [ ] && !transport) (
+      "These apps run natively with data, and go to Kubernetes on a cluster: ${list movers}. Their data goes along through their per-app backups on S3, which are off: turn them on first (backups.apps.enable, backups.target = \"s3://...\": docs/backups.md#per-app-backups), push, and run this again. Or keep an app where it is: apps.<name>.runtime = \"native\"."
+    ))
+    (lib.optionalString (stuck != [ ]) (
+      "These apps can't take their data to Kubernetes: ${
+        lib.concatMapStringsSep "; " (n: "${n} (${handover.${n}.move.reason})") stuck
+      }. Keep them native (apps.<name>.runtime = \"native\"), or start them fresh there (apps.<name>.fresh = true), then run this again."
+    ))
+    (lib.optionalString (missing != [ ]) (
+      "On a cluster, services get addresses of their own (MetalLB) instead of the node's: set ${list missing} in ${varsPath} (metallbPool: a range in your LAN outside your DHCP range; each address from it), then run this again."
+    ))
+  ];
 in
 mkTool {
   name = "grow";
@@ -96,22 +113,13 @@ mkTool {
       esac
       shift
     done
-    ${lib.optionalString (!single) ''
-      die "This lab is a cluster already (profile = \"cluster\"): add machines with nixlab add-node."
-    ''}
+    # What it refuses, before changing anything (the first that holds).
+    refusal=${lib.escapeShellArg refusal}
+    [[ -z $refusal ]] || die "$refusal"
     [[ "$name" =~ ^[a-z][a-z0-9-]*$ ]] || die "Name: lowercase letters, digits and -."
     ${lib.concatMapStrings (n: ''
       [[ "$name" == ${lib.escapeShellArg n} ]] && die "$name is already in ${varsPath}."
     '') (lib.attrNames vars.nodes ++ map (n: n.hostname) (lib.attrValues vars.nodes))}
-    ${lib.optionalString (movers != [ ] && !transport) ''
-      die ${lib.escapeShellArg "These apps run natively with data, and go to Kubernetes on a cluster: ${list movers}. Their data goes along through their per-app backups on S3, which are off: turn them on first (backups.apps.enable, backups.target = \"s3://...\": docs/backups.md#per-app-backups), push, and run this again. Or keep an app where it is: apps.<name>.runtime = \"native\"."}
-    ''}
-    ${lib.optionalString (stuck != [ ]) ''
-      die ${lib.escapeShellArg "These apps can't take their data to Kubernetes: ${lib.concatMapStringsSep "; " (n: "${n} (${handover.${n}.move.reason})") stuck}. Keep them native (apps.<name>.runtime = \"native\"), or start them fresh there (apps.<name>.fresh = true), then run this again."}
-    ''}
-    ${lib.optionalString (missing != [ ]) ''
-      die ${lib.escapeShellArg "On a cluster, services get addresses of their own (MetalLB) instead of the node's: set ${list missing} in ${varsPath} (metallbPool: a range in your LAN outside your DHCP range; each address from it), then run this again."}
-    ''}
 
     file=${varsPath}
     echo "Growing into a cluster, without reinstalling ${box}:"
