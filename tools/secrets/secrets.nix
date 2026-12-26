@@ -26,6 +26,27 @@
 #                        in secrets.yaml, a recipient of secrets/k8s/ only),
 #                        so it no longer gets the nodes' key, which also
 #                        opens secrets.yaml. `init` runs it; twice-run safe
+#   add-recipient <age public key or age-plugin-yubikey recipient>
+#                        a second (or further) way to decrypt secrets.yaml
+#                        and secrets/k8s/: added to every rule in .sops.yaml
+#                        and rekeyed into every secret (sops updatekeys, as
+#                        `rekey` does), so either key decrypts. Doesn't touch
+#                        the nodes or the cluster's own key (split-key's):
+#                        those still work exactly as they did. Whoever
+#                        decrypts with an age-plugin-yubikey recipient needs
+#                        age-plugin-yubikey on their PATH (docs/secrets.md).
+#   remove-recipient <age public key>
+#                        the opposite: out of .sops.yaml, and rekeyed out of
+#                        every secret, so it no longer decrypts anything.
+#                        Refuses to remove the key you're running it with, or
+#                        the last one left for a file.
+#   backup-key [--force-stdout]
+#                        the lab's age key, as text and a QR code, to the
+#                        terminal only (never a file or a log): store it
+#                        offline, then confirm you did (recorded as a
+#                        timestamp next to the key, never the key itself).
+#                        `start` offers this once, right after making the
+#                        key; run it again any time.
 # Values have the names they had in secrets.yaml (pihole_password, ...). What
 # exists comes from your config (the render's nixlab.secrets), so a feature
 # you turn on shows up here.
@@ -83,6 +104,7 @@ mkTool {
     git
     mkpasswd
     openssh
+    qrencode
   ];
   text = ''
     SECRETS=${secretsPath}
@@ -413,6 +435,141 @@ mkTool {
     EOF
     }
 
+    # --- a second recipient: add-recipient, remove-recipient, backup-key ----
+    # add-recipient/remove-recipient: another way to decrypt secrets.yaml and
+    # secrets/k8s/, so losing the lab's own age key doesn't lose them for
+    # good (docs/secrets.md: "Don't lose your key"). Unlike split-key and
+    # rekey, this never touches a node: the nodes keep the key they always
+    # had, and the cluster keeps its own (split-key's); a recipient here is
+    # an extra way IN, for you.
+    RECIPIENT_RE='^age1[0-9a-z]+$'
+    recipient_manual() {
+      cat >&2 <<EOF
+    .sops.yaml has a shape $1 doesn't know ($2). By hand, for each creation rule:
+      1. Add or remove the recipient in its key_groups[].age list (or its
+         age: string if it has one instead).
+      2. For every file the rule matches: sops updatekeys -y <file>
+      3. Commit and push .sops.yaml, $SECRETS and $DIR.
+    EOF
+      exit 1
+    }
+    # Every rule is one key_groups with an age list, or a plain age: string
+    # (nothing split-key or add-recipient don't already know how to read).
+    recipient_shape_ok() { jq -e '
+        [.[] | (
+          if has("key_groups") then (.key_groups | length) == 1 and ((.key_groups[0].age // []) | type) == "array"
+          elif has("age") then (.age | type) == "string"
+          else true end
+        )] | all
+      ' >/dev/null; }
+    # Every secret nixlab manages: $SECRETS (the nodes') and every file
+    # under $DIR (the cluster's), one per line.
+    every_secret_file() {
+      [[ -f "$SECRETS" ]] && printf '%s\n' "$SECRETS"
+      [[ -d "$DIR" ]] && find "$DIR" -name '*.yaml' | sort
+      return 0
+    }
+    rekey_every_secret() {
+      local f n=0
+      while IFS= read -r f; do
+        [[ -n "$f" ]] || continue
+        if ! err=$(sops updatekeys -y "$f" 2>&1 >/dev/null); then
+          echo "Couldn't re-encrypt $f for .sops.yaml's recipients: $err" >&2
+          echo "Fix it, then run this again (twice-run safe)." >&2
+          exit 1
+        fi
+        n=$((n + 1))
+      done < <(every_secret_file)
+      echo "$n"
+    }
+    add_recipient() {
+      local pub=''${1:?usage: nixlab secrets add-recipient <age public key or age-plugin-yubikey recipient>}
+      need_sops_yaml
+      [[ $pub =~ $RECIPIENT_RE ]] || { echo "Not an age recipient (age1..., or an age-plugin-yubikey one, age1yubikey1...): $pub" >&2; exit 1; }
+      save_check .sops.yaml "$SECRETS" "$DIR"
+      if grep -qF "$pub" .sops.yaml; then
+        echo "  .sops.yaml already has $pub"
+      else
+        sops -d "$SECRETS" >/dev/null 2>&1 || { echo "Your age key ($SOPS_AGE_KEY_FILE) doesn't decrypt $SECRETS: point SOPS_AGE_KEY_FILE at the one that does." >&2; exit 1; }
+        local rules; rules=$(yq -o json 'explode(.) | .creation_rules' .sops.yaml)
+        recipient_shape_ok <<<"$rules" || recipient_manual add-recipient "a rule with more than one key group, or something other than age"
+        PUB=$pub yq -i '
+          (.creation_rules[] | select(.key_groups != null) | .key_groups[0].age) += [strenv(PUB)]
+          | (.creation_rules[] | select(.key_groups == null) | select(.age != null) | .age) |=
+              (if . == "" then strenv(PUB) else . + "," + strenv(PUB) end)
+        ' .sops.yaml
+        echo "  added $pub to every rule in .sops.yaml"
+      fi
+      local n; n=$(rekey_every_secret)
+      echo
+      echo "Done: $n secret(s) re-encrypted. Either age key now decrypts $SECRETS and $DIR."
+      [[ $pub != age1yubikey1* ]] || echo "age-plugin-yubikey must be on PATH wherever that key decrypts (docs/secrets.md)."
+      save "secrets: add a recipient" .sops.yaml "$SECRETS" "$DIR"
+    }
+    remove_recipient() {
+      local pub=''${1:?usage: nixlab secrets remove-recipient <age public key>}
+      need_sops_yaml
+      local mine; mine=$(age-keygen -y "$SOPS_AGE_KEY_FILE" 2>/dev/null || true)
+      [[ "$pub" != "$mine" ]] || { echo "That's the key you're running this with: point SOPS_AGE_KEY_FILE at a different one first, or this would lock you out." >&2; exit 1; }
+      local cluster_pub; cluster_pub=$(sops -d --extract '["cluster_age_key"]' "$SECRETS" 2>/dev/null | age-keygen -y 2>/dev/null || true)
+      [[ "$pub" != "''${cluster_pub:-__none__}" ]] || { echo "That's the cluster's own key (nixlab secrets split-key made it): leave it, or give the cluster a new one with split-key again by hand." >&2; exit 1; }
+      grep -qF "$pub" .sops.yaml || { echo "  .sops.yaml doesn't have $pub"; return 0; }
+      save_check .sops.yaml "$SECRETS" "$DIR"
+      local rules; rules=$(yq -o json 'explode(.) | .creation_rules' .sops.yaml)
+      recipient_shape_ok <<<"$rules" || recipient_manual remove-recipient "a rule with more than one key group, or something other than age"
+      jq -e --arg p "$pub" '
+        all(.[]; (if has("key_groups") then .key_groups[0].age else (.age // "" | split(",")) end) as $r
+          | ($r | index($p)) == null or ($r | length) > 1)
+      ' <<<"$rules" >/dev/null \
+        || { echo "Removing $pub would leave a rule with no recipient left: add another first (nixlab secrets add-recipient)." >&2; exit 1; }
+      PUB=$pub yq -i '
+        (.creation_rules[] | select(.key_groups != null) | .key_groups[0].age) |= [.[] | select(. != strenv(PUB))]
+        | (.creation_rules[] | select(.key_groups == null) | select(.age != null) | .age) |=
+            ((. | split(",")) | map(select(. != strenv(PUB))) | join(","))
+      ' .sops.yaml
+      local n; n=$(rekey_every_secret)
+      echo "  removed $pub from .sops.yaml"
+      echo
+      echo "Done: $n secret(s) re-encrypted. $pub no longer decrypts $SECRETS or $DIR."
+      save "secrets: remove a recipient" .sops.yaml "$SECRETS" "$DIR"
+    }
+    # The lab's age key, as text and a QR code, to the terminal only: never
+    # a file or a log (--force-stdout, for scripts that know what they're
+    # doing, is the only way around that). The confirmation it asks for is
+    # recorded as a timestamp next to the key file, never the key.
+    backup_key() {
+      local force=0 a
+      for a in "$@"; do [[ "$a" != --force-stdout ]] || force=1; done
+      [[ -r "$SOPS_AGE_KEY_FILE" ]] || { echo "No age key at $SOPS_AGE_KEY_FILE." >&2; exit 1; }
+      if [[ ! -t 1 && $force == 0 ]]; then
+        echo "Refusing: stdout isn't a terminal, so this would put your age key into a file or a log. Run it in a terminal; --force-stdout only if you understand that and still want it printed." >&2
+        exit 1
+      fi
+      local key pub
+      key=$(cat "$SOPS_AGE_KEY_FILE")
+      pub=$(age-keygen -y "$SOPS_AGE_KEY_FILE" 2>/dev/null)
+      cat <<EOF2
+
+    ==> Your lab's age key. Without it, and without a second recipient
+        (nixlab secrets add-recipient), secrets.yaml and its backups can't
+        be decrypted ever again (docs/secrets.md: "Don't lose your key").
+        Store this OFFLINE, away from this machine: on paper, or scanned
+        to something that never touches this network. Never a cloud
+        photo backup.
+
+        public key: $pub
+
+    $key
+    EOF2
+      qrencode -t ansiutf8 <<<"$key"
+      echo
+      if [[ -t 0 ]]; then read -r -p "Stored it offline? Type 'yes' to confirm: " a </dev/tty
+      else read -r a; fi
+      [[ "''${a:-}" == yes ]] || { echo "Not confirmed: nothing recorded. Run it again once you have." >&2; exit 1; }
+      printf 'confirmed: %s\n' "$(date -Is)" > "$SOPS_AGE_KEY_FILE.backup-confirmed"
+      echo "Recorded that you confirmed it (never the key itself): $SOPS_AGE_KEY_FILE.backup-confirmed"
+    }
+
     # --- the nodes' secrets: secrets.yaml's top-level keys -------------------
     # Which exist: what the nodes' config declares for secrets.yaml (sops-nix),
     # read with nix eval when a command needs it (a few seconds a node), and
@@ -720,9 +877,12 @@ mkTool {
         ;;
 
       split-key) split_key ;;
+      add-recipient) add_recipient "''${2:-}" ;;
+      remove-recipient) remove_recipient "''${2:-}" ;;
+      backup-key) backup_key "''${@:2}" ;;
 
       *)
-        echo "usage: nixlab secrets list | sync [--yes | --generated-only] [--no-commit] [--apply] | set <value> [--generate] [--force] [--no-commit] [--apply] | get <value> | edit <ns>/<name> | split-key" >&2
+        echo "usage: nixlab secrets list | sync [--yes | --generated-only] [--no-commit] [--apply] | set <value> [--generate] [--force] [--no-commit] [--apply] | get <value> | edit <ns>/<name> | split-key | add-recipient <age public key> | remove-recipient <age public key> | backup-key [--force-stdout]" >&2
         exit 2
         ;;
     esac

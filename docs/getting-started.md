@@ -156,7 +156,7 @@ nixlab doctor --fix
 `doctor` checks your repository, and `--fix` makes what's missing. In a new repository that's the keys and secrets, the same step `nixlab start` runs. It's safe to re-run; it never overwrites anything:
 
 - asks **one machine or several**, and for one machine **simple or Kubernetes**, and sets `profile` and `kubernetes.enable`;
-- creates your **[age key](./glossary.md#age-key)** (`~/.config/sops/age/keys.txt`, **back it up offline**) and the **cluster SSH key** (`~/.ssh/nixlab-cluster`);
+- creates your **[age key](./glossary.md#age-key)** (`~/.config/sops/age/keys.txt`) and the **cluster SSH key** (`~/.ssh/nixlab-cluster`); in a terminal, it then offers a paper backup of the age key (text and a QR code, printed only, never saved) and asks you to confirm you stored it offline (**back it up offline**: see [Don't lose your key](./secrets.md#dont-lose-your-key), any time: `nixlab secrets backup-key`);
 - asks for your node password and **generates and encrypts `secrets.yaml`** for the nodes;
 - creates the **cluster's Secrets** in `secrets/k8s/`: passwords are generated, and you're asked only for values from elsewhere. With Cloudflare, that's an API token with `Zone:DNS:Edit` for your zone ([create one](https://dash.cloudflare.com/profile/api-tokens)). Without Cloudflare (`cloudflare.enable = false`, set *before* this step), it asks for the VPN's public endpoint instead: a static IP or a DDNS hostname.
 

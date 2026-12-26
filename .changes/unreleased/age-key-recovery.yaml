@@ -1,0 +1,17 @@
+kind: New
+body: |-
+  **Recovering from a lost age key** (`docs/secrets.md`: "Don't lose your
+  key"), since losing it loses `secrets.yaml` and the backups whose
+  passwords live in it, for good:
+    - `nixlab secrets add-recipient <age public key or age-plugin-yubikey
+      recipient>` gives a second identity (another key, or a YubiKey via
+      `age-plugin-yubikey`) the same access yours has, added to every rule
+      in `.sops.yaml` and rekeyed into every secret, so either one decrypts;
+      `remove-recipient` takes one back out. Neither touches a node or the
+      cluster's own key.
+    - `nixlab secrets backup-key` prints the age key as text and a QR code,
+      to the terminal only (never a file or a log), and asks you to confirm
+      you stored it offline before recording that you did (never the key
+      itself). `nixlab start` offers this right after making a new key.
+    - `nixlab doctor` warns when `.sops.yaml` has only one recipient and no
+      confirmed backup either, and names the fix.

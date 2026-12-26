@@ -98,6 +98,16 @@ mkTool {
     else
       bad "no age key at $AGE_KEY" "create one, or point SOPS_AGE_KEY_FILE at yours" init
     fi
+    # Losing it loses secrets.yaml AND its backups for good (docs/secrets.md:
+    # "Don't lose your key"), unless there's a second recipient (either key
+    # then decrypts) or a confirmed offline backup.
+    if [[ -f .sops.yaml ]]; then
+      cluster_pub=$(SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d --extract '["cluster_age_key"]' ${secretsPath} 2>/dev/null | age-keygen -y 2>/dev/null || true)
+      recipients=$(grep -oE 'age1[0-9a-z]+' .sops.yaml 2>/dev/null | sort -u | grep -vxFc "''${cluster_pub:-__none__}" || true)
+      if [[ -f "$AGE_KEY.backup-confirmed" ]]; then ok "an offline backup of the age key is confirmed"
+      elif [[ "$recipients" -gt 1 ]]; then ok "a second recipient in .sops.yaml can decrypt if the age key is lost"
+      else bad "losing the age key would lose secrets.yaml and its backups for good: no second recipient, and no confirmed offline backup" "nixlab secrets add-recipient <age public key>, or nixlab secrets backup-key"; fi
+    fi
 
     step "Secrets"
     if [[ ! -f ${secretsPath} ]]; then bad "no ${secretsPath}" "create it" init

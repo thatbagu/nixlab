@@ -191,3 +191,43 @@ nixlab rekey --finish # once pushed: the old key goes everywhere
 ```
 
 The first step adds the new key on your workstation and on every node (and, in labs from before [the cluster's key](#the-clusters-key), in the cluster's copy), then re-encrypts every secret for the new key only. The cluster's key stays as it is. Nothing is ever left unable to decrypt.
+
+## Don't lose your key
+
+Lose your age key (`~/.config/sops/age/keys.txt`, or wherever `SOPS_AGE_KEY_FILE` points) without a copy anywhere else, and `secrets.yaml` can't be decrypted again: not the k3s token, not the disk passphrase, not a VPN user's private key, and not `backup_restic_password` -- so your [backups](./backups.md) are gone too, since restic needs that password to open its own repository. `secrets/k8s/` still opens with [the cluster's key](#the-clusters-key), but that key never opens `secrets.yaml`. There's no way around losing it other than not losing it: have at least one of these before you need it.
+
+**A node is not a backup.** Every node already carries a copy of your age key (`/persist/etc/sops-nix/keys.txt`, put there by `install` and kept in step by `rekey`): that's how [sops-nix](https://github.com/Mic92/sops-nix) decrypts `secrets.yaml` and `secrets/k8s/` on it, with the same key as your workstation, not a key of its own. Losing every node loses every one of those copies at once; a second recipient (below) is a genuinely different key, kept somewhere a lost or stolen machine can't reach.
+
+### A second recipient
+
+```sh
+nixlab secrets add-recipient <age public key or age-plugin-yubikey recipient>
+nixlab secrets remove-recipient <age public key>
+```
+
+Adds (or removes) a key everywhere yours already is: every rule in `.sops.yaml`, rekeyed into `secrets.yaml` and every file in `secrets/k8s/` (the same `sops updatekeys` [`rekey`](#replacing-the-age-key) uses). Afterwards *either* key decrypts everything; this never touches a node or [the cluster's key](#the-clusters-key) (`split-key`'s) -- it only gives you, the person, a second way in. Keep the new identity file somewhere your workstation isn't: another computer, a password manager, a safe.
+
+**A YubiKey (or another `age-plugin-*` identity)** works as a recipient too: generate it with [age-plugin-yubikey](https://github.com/str4d/age-plugin-yubikey) (`age-plugin-yubikey --generate`, which prints an `age1yubikey1...` recipient), then `nixlab secrets add-recipient age1yubikey1...`. What matters is *where decryption happens*, not where the recipient was generated: whoever runs `sops -d` (or `nixlab secrets`) with that identity needs `age-plugin-yubikey` on their `PATH` and the key plugged in, right there, at that moment -- your workstation, if that's where you'd recover from; nowhere else needs it, since the nodes and the cluster go on using the keys they already have.
+
+Compromised, or the hardware's gone: `nixlab secrets remove-recipient <its public key>` takes it back out and rekeys everything so it no longer decrypts anything. It refuses to remove the key you're currently running it with, the cluster's own key, or the last recipient left on any file.
+
+### A paper backup
+
+```sh
+nixlab secrets backup-key
+```
+
+Prints the age key as text and as a QR code, to your terminal only -- never to a file, never to a log (it refuses outright when stdout isn't a terminal, short of `--force-stdout`, which only exists for scripts that truly mean it and know what that means). Write it down or scan it, store it offline and away from this machine -- a safe, a document at a bank, a password manager on another device -- never a photo that syncs to the cloud. It then asks you to confirm you stored it, and records only that you did, as a timestamp next to the key file (`<keyfile>.backup-confirmed`): never the key itself.
+
+`nixlab start` offers this right after it makes a new age key, in a terminal; run it again any time, for a fresh copy or a second person's backup. `nixlab doctor` warns when `.sops.yaml` has only one recipient and no confirmed backup either -- losing the key would then be unrecoverable -- and names the fix: a second recipient, or this.
+
+### Shamir's Secret Sharing
+
+For splitting the key itself (rather than holding a second whole one), age doesn't build this in, but [ssss](http://point-at-infinity.org/ssss/) (Shamir's Secret Sharing Scheme, packaged as `ssss` in nixpkgs) can split any short secret into *N* shares where any *K* of them reconstruct it. Give it just the `AGE-SECRET-KEY-1...` line, not the whole file with its comments:
+
+```sh
+grep AGE-SECRET-KEY ~/.config/sops/age/keys.txt | ssss-split -t 3 -n 5   # any 3 of these 5 shares rebuild it
+ssss-combine -t 3                                                        # paste 3 shares back in to get it back
+```
+
+Give each share to a different trusted person or put it in a different place (a safe, a lawyer, a relative); none of them alone can decrypt anything, but any three together can. nixlab doesn't automate this (reconstructing is a manual, deliberate act, which is the point), but a second recipient and a Shamir split aren't exclusive: use `add-recipient` for day-to-day recovery and keep a Shamir-split paper backup of either key for the worst case.

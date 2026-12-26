@@ -107,6 +107,15 @@ in
       chmod 600 "$AGE_KEY"
       ok "created $AGE_KEY"
       ok "BACK IT UP somewhere offline: without it your secrets can't be decrypted."
+      # A paper (or QR) backup, printed to this terminal only, with its own
+      # confirmation step (nixlab doctor checks for it): skipped quietly
+      # without one to ask in, or if it's declined (run it later: nixlab
+      # secrets backup-key).
+      if [[ -t 0 && -t 1 ]]; then
+        ${secretsTool}/bin/nixlab-secrets backup-key || ok "Skipped for now: nixlab secrets backup-key, any time"
+      else
+        ok "A paper/QR backup of it: nixlab secrets backup-key (needs a terminal)"
+      fi
     fi
     AGE_PUB=$(age-keygen -y "$AGE_KEY")
     if grep -q 'age1REPLACE_WITH_YOUR_AGE_PUBLIC_KEY' .sops.yaml; then
