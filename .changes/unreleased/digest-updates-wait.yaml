@@ -1,0 +1,17 @@
+kind: Upgrading
+body: |-
+  **Container image digest updates now wait for your review** (the
+  Renovate preset, `renovate/default.json5`), until nixlab verifies
+  image signatures (cosign: "Checked updates" in `docs/roadmap.md`). A
+  new digest is pinned by its hash already, which stops a tag from
+  silently changing under you, but nixlab doesn't check who built it
+  yet: a compromised upstream publishing a bad image under the same tag
+  would have merged itself once CI passed. Unchanged: Helm chart
+  patches and minor versions still merge by themselves, and so do
+  GitHub Actions pinned by digest (SHA-verified by GitHub itself, not a
+  container image). Labs extending the preset will see their own image
+  digests as pull requests now, labelled `image-digest`, instead of
+  merged automatically:
+  - To let your own image digests merge by themselves again, add to
+    your `renovate.json5`'s `packageRules`:
+    `{ matchDatasources: ["docker"], matchUpdateTypes: ["digest", "pinDigest"], automerge: true }`.
