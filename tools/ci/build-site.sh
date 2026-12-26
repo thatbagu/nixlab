@@ -20,6 +20,11 @@ mainCheckout=${3:-.}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
+# build_retry, shared with the weekly update tool and ci.yml's checks job:
+# the catalog's icons (below) are a fixed-output fetch from a third-party
+# CDN, which 503s now and then.
+# shellcheck source=../ops/build-retry.sh
+. "$here/../ops/build-retry.sh"
 
 # mdbook-mermaid install writes mermaid.js and its init, which draws in the
 # book's theme. mdBook 0.5+ lists each page's sections in the sidebar as
@@ -48,9 +53,12 @@ find "$out" -name '*.html' -exec sed -i "s|@VERSION@|$version|g" {} +
 # The Apps page, from the catalog: the flake's catalog-site output (its
 # entries as JSON, their icons) and tools/ci/apps-page.py. A release from
 # before it has no such output: the page then sends you to the docs' catalog.
+# build_retry (above): fetching every icon is this build's only network
+# access, retried on a server error (the icon CDN's own 503s, lib/pins.nix's
+# mirrors and curl retries aside).
 if [ -f "$out/apps.html" ]; then
   if [ "$(nix eval --json .#packages.x86_64-linux --apply 'p: p ? catalog-site')" = true ]; then
-    catalog=$(nix build --no-link --print-out-paths .#packages.x86_64-linux.catalog-site)
+    catalog=$(build_retry .#packages.x86_64-linux.catalog-site)
     python3 "$here/apps-page.py" "$catalog/catalog.json" > "$out/apps.part"
     sed -i -e "/<!-- apps -->/{r $out/apps.part" -e 'd}' "$out/apps.html"
     rm "$out/apps.part"

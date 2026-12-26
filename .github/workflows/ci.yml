@@ -498,7 +498,9 @@ jobs:
   # (shellcheck; the Nix-built tools are shellchecked when they build),
   # the Renovate preset labs extend, and the website's links and anchors
   # (tools/ci/build-site.sh: the landing pages and mdBook's docs, checked
-  # offline with lychee).
+  # offline with lychee). The site build fetches every catalog icon
+  # (lib/build/catalog-site.nix); push-downloads (below) keeps them in the
+  # binary cache, so a stale one substitutes there instead of refetching.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -528,6 +530,16 @@ jobs:
           bash tools/ci/build-site.sh "$RUNNER_TEMP/site" v0.0.0
           nix shell --inputs-from . nixpkgs#lychee -c lychee --offline --include-fragments --no-progress \
             --root-dir "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/**/*.html"
+      # Every icon the site build above fetched (even if lychee then found
+      # a broken link elsewhere): so next time, any PR's lint substitutes
+      # them from the cache instead of the icon CDN, mirrors and retries
+      # (lib/pins.nix) only mattering for an icon fetched for the first
+      # time.
+      - name: Push icon downloads to the binary cache
+        if: always()
+        uses: ./.github/actions/push-downloads
+        with:
+          token: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # tools/nixlab.sh, nixlab without Nix installed, on machines without Nix.
   # Linux: Ubuntu's default block on user namespaces is explained; with them

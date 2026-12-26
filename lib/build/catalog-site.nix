@@ -31,7 +31,8 @@
   # entries, runtimesOf.
   catalog,
   # The pinned icons (lib/default.nix icons, pins/default.nix icons): by
-  # name, { url; hash; }.
+  # name, { urls; hash; curlOptsList; } (lib/pins.nix: two mirrors, a
+  # longer curl retry).
   icons,
   # The core services behind one interface, and the Kubernetes backends
   # (modules/interfaces.nix, through lib/default.nix): each axis' loaded
@@ -231,6 +232,16 @@ pkgs.runCommand "catalog-site"
       cp ${catalogJson} $out/catalog.json
     ''
     + lib.concatMapStrings (i: ''
-      cp ${pkgs.fetchurl { inherit (icons.${i}) url hash; }} $out/icons/${i}.svg
+      cp ${
+        pkgs.fetchurl {
+          inherit (icons.${i}) urls hash curlOptsList;
+          # "icon-${i}.svg", not "${i}.svg" (fetchurl's own default, the
+          # basename of its first url): so CI's push-downloads action
+          # (.github/actions/push-downloads) can tell an icon fetch from
+          # anything else built in the same job, and push it to the binary
+          # cache too (a 503 then only matters for a brand-new icon).
+          name = "icon-${i}.svg";
+        }
+      } $out/icons/${i}.svg
     '') usedIcons
   )

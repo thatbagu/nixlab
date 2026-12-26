@@ -1,8 +1,12 @@
-# The Helm charts and container images this job downloaded, into nixlab's
-# binary cache (only those: everything else is rebuilt cheaply). Use it with
-# if: always(), so downloads are kept even when the job failed further on.
+# The Helm charts, container images and catalog icons this job downloaded,
+# into nixlab's binary cache (only those: everything else is rebuilt
+# cheaply). Use it with if: always(), so downloads are kept even when the
+# job failed further on (one icon's 503 shouldn't lose the others already
+# fetched). The icons come from the lint job's "Site links and anchors"
+# step (lib/build/catalog-site.nix names each icon.${i}.svg, which it
+# fetches as "icon-${i}.svg" for this glob), not from checks' charts/images.
 name: Push downloads to the binary cache
-description: Helm charts and images from this job's Nix store, to nixlab's binary cache
+description: Helm charts, images and icons from this job's Nix store, to nixlab's binary cache
 inputs:
   token:
     description: "CACHIX_AUTH_TOKEN; empty (e.g. a pull request from a fork): nothing is pushed"
@@ -18,7 +22,7 @@ runs:
         [ -n "$CACHIX_AUTH_TOKEN" ] || { echo "No CACHIX_AUTH_TOKEN; not pushing."; exit 0; }
         shopt -s nullglob
         paths=()
-        for p in /nix/store/*-helm-chart-* /nix/store/*-docker-image-*.tar; do
-          [[ "$(basename "$p")" =~ ^[a-z0-9]{32}-(helm-chart|docker-image)- && "$p" != *.drv ]] && paths+=("$p")
+        for p in /nix/store/*-helm-chart-* /nix/store/*-docker-image-*.tar /nix/store/*-icon-*.svg; do
+          [[ "$(basename "$p")" =~ ^[a-z0-9]{32}-(helm-chart-|docker-image-|icon-.*\.svg$) && "$p" != *.drv ]] && paths+=("$p")
         done
         [ ${#paths[@]} = 0 ] || cachix push thatbagu0nixlab "${paths[@]}"
