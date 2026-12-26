@@ -74,9 +74,17 @@ let
     extraAppModules = [ (appOn "tworker") ];
   };
   dataDir = "/var/lib/nixlab/mover/data";
+  # Whether mover is assigned to `name` in `l` - a plain Nix value, from
+  # `l`'s own (already built) render, not the VM test's own `config`:
+  # reading alsoSystem's own option (config.nixlabTest.*) from the same
+  # module that also gives it (through `imports`, two levels up: the
+  # test framework's own `nodes.<name>` submodule) is an infinite
+  # recursion (`nodes.<name>._module.freeformType` needs this module's
+  # own `config` to know its options, which needs `imports`, which
+  # can't need `config` back).
+  moverOn = l: name: l.nixidyEnv.config.nixlab.nativeApps.mover.node == name;
   machine =
     name:
-    { config, ... }:
     {
       imports = [
         (vmNode lab name {
@@ -93,32 +101,21 @@ let
           };
           etc = "moved";
           inherit name;
-        })
-      ];
-      # config (not merged into this plain attrset by `//`, next to
-      # `imports`): reading config.nixlabTest.node there, alongside
-      # `imports`, forces it before `imports` can even be collected
-      # (infinite recursion; `imports` must stand on its own).
-      config = {
-        system.switch.enable = true;
-      }
-      # Preloaded only in the build where mover is actually assigned
-      # here (its own module gives `image` there; mentioning
-      # `containers.mover` at all where it isn't - even its
-      # `imageFile` alone, under mkIf - still makes oci-containers'
-      # submodule require `image`, undefined): tmaster before the
-      # move, tworker after (config.nixlabTest.node, from alsoSystem
-      # above: "before" for this node's own system, "after" for the
-      # one it's switched to, whichever node this is).
-      //
-        lib.optionalAttrs
-          (
-            (name == "tmaster" && config.nixlabTest.node == "before")
-            || (name == "tworker" && config.nixlabTest.node == "after")
-          )
-          {
+          # Preloaded on the switched-to (moved) system only where
+          # mover is actually assigned there (its own module gives
+          # `image`; mentioning `containers.mover` at all where it
+          # isn't - even its `imageFile` alone, under mkIf - still
+          # makes oci-containers' submodule require `image`, which
+          # would then be undefined).
+          extraModules = lib.optional (moverOn movedLab name) {
             virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
           };
+        })
+      ];
+      system.switch.enable = true;
+    }
+    // lib.optionalAttrs (moverOn lab name) {
+      virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
     };
 in
 mkVmTest {

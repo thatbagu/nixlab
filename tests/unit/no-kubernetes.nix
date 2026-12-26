@@ -168,13 +168,21 @@
       w = lab.nixosConfigurations.tworker.config;
       m' = moved.nixosConfigurations.tmaster.config;
       w' = moved.nixosConfigurations.tworker.config;
+      he = lab.nixidyEnv.config.nixlab.handovers.whoami or null;
     in
     expect "no-kubernetes-multi-move" [
       (is
         (
           m.systemd.services ? nixlab-handover-whoami && !(m.systemd.services ? nixlab-handover-retire-whoami)
         )
-        "before the move: tmaster takes whoami over (it's assigned there), with no retire step for it there"
+        "before the move: tmaster takes whoami over (it's assigned there), with no retire step for it there (DEBUG: handovers.whoami=${
+          if he == null then
+            "null"
+          else
+            "{runtime=${he.runtime}; node=${toString he.node}; stateOn=${he.stateOn};}"
+        } takeover=${lib.boolToString (m.systemd.services ? nixlab-handover-whoami)} retire=${
+          lib.boolToString (m.systemd.services ? nixlab-handover-retire-whoami)
+        })"
       )
       (is
         (
