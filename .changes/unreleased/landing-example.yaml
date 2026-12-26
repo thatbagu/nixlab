@@ -1,0 +1,9 @@
+kind: Docs
+body: |-
+  **The landing page's `vars.nix` example gains a third popular app
+  (Immich) and single sign-on** (`sso.provider = "authelia";`), each with a
+  short comment a Docker user gets at a glance. A new unit test
+  (`tests/unit/landing-example.nix`) extracts the example straight from
+  `docs/site/index.html` and types it through nixlab's real settings
+  evaluation, so a renamed, misspelled or refused setting fails CI instead
+  of only a visitor's first run.
