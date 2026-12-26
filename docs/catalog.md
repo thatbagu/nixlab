@@ -45,9 +45,9 @@ Every lab runs these already: a swappable provider of a core service (its own se
 |---|---|---|
 | [Per-app backups](https://volsync.readthedocs.io/) | Each app's own volumes, with restic, to S3: what carries data between runtimes. | Turned on with `backups.apps.enable`. |
 | [Volume backups](https://rclone.org/) | Longhorn's volume backups, to S3 or NFS, nightly. | Turned on with `backups.enable`. |
-| [Internal CA](https://cert-manager.io/docs/configuration/selfsigned/) | Downloads the internal CA's certificate, when it's in use. | Turned on with `certManager.caPage.enable (only without cloudflare.enable)`. |
+| [Internal CA](https://cert-manager.io/docs/configuration/selfsigned/) | Downloads the internal CA's certificate, when it's in use. | Turned on with `certManager.caPage.enable`. Only without cloudflare.enable. |
 | [cert-manager](https://cert-manager.io/) | Certificates for every route: Let's Encrypt (DNS-01), or the internal CA. | Turned on with `certManager.enable`. |
-| [Dynamic DNS](https://www.cloudflare.com/) | Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint. | Turned on with `cloudflare.enable && cloudflare.ddns.enable`. |
+| [Dynamic DNS](https://www.cloudflare.com/) | Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint. | Turned on with `cloudflare.ddns.enable`. Needs cloudflare.enable too. |
 | [Edge proxy](https://www.haproxy.org/) | The edge proxy: SNI routing in front of the gateway, by raw TCP. | Turned on with `edge.enable`. |
 | [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) | Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway. | Turned on with `dns.enable with dns.provider = "pihole" (to Pi-hole), cloudflare.enable (to Cloudflare)`. |
 | [Longhorn](https://longhorn.io/) | Replicated storage for every volume: a node dies, the volume is still there. | Turned on with `storage.enable`. |
