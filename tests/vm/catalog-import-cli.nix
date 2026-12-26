@@ -98,13 +98,22 @@ let
   planFile = pkgs.writeText "nixlab-import-cli-plan.json" (builtins.toJSON { });
   # A stand-in ssh (tests/lib.nix's own sshCommand/fishSsh do the same for
   # the sandbox tests): this lab is one node, so reaching it "over SSH"
-  # and running directly here are the same thing. Its last argument is
-  # either the tools' own wrapper (remote_line: a self-decoding command)
-  # or, from rsync's own -e, "rsync --server ...": both are just "a
-  # command to run", so running it again, locally, is enough - as root
-  # (machine.succeed already is), its own "sudo" calls are no-ops.
+  # and running directly here are the same thing. Real ssh joins every
+  # argument after its destination into one command line for the remote
+  # shell: either the tools' own wrapper (remote_line: one self-decoding
+  # string) or, from rsync's own -e, several words ("sudo rsync --server
+  # ..."), so this does the same joining, then runs it again, locally - as
+  # root (machine.succeed already is), its own "sudo" calls are no-ops.
   fakeSsh = pkgs.writeShellScript "nixlab-import-cli-fake-ssh" ''
-    exec bash -c "''${@: -1}"
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        -o) shift 2 ;;
+        -*) shift ;;
+        *) break ;;
+      esac
+    done
+    shift # the destination (user@host) itself
+    exec bash -c "$*"
   '';
   env = "NIXLAB_APPS_DATA=${appsDataFile} NIXLAB_IMPORT_CONTRACT=${contractFile} NIXLAB_IMPORT_PLAN=${planFile} NIXLAB_SSH=${fakeSsh}";
   # The tools find their repository from the current directory upward
