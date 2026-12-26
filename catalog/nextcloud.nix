@@ -195,6 +195,10 @@ in
     dbRestore = {
       dumps = dumpsDir;
       request = "${dumpsDir}/restore";
+      # The exact name nextcloud-restore (below) looks for in `dumps`:
+      # nixlab import data (tools/data/import.nix) copies --db-dump there
+      # under this name, whatever the source file was itself called.
+      inherit dumpFile;
       # Natively, the units stopped then started for it (on Kubernetes the
       # pod restarts): the restore runs before Nextcloud's setup.
       native = {
@@ -1435,6 +1439,21 @@ in
   # (their paths may be new to this install) and its repair.
   import = {
     database = "postgres";
-    after = "occ maintenance:mode --off && occ maintenance:data-fingerprint && occ files:scan --all && occ maintenance:repair";
+    # Run as root (nixlab import data, natively or in its NixOS image):
+    # nextcloud-occ itself only drops to Nextcloud's own user when it's
+    # run as root in a container (native.extra's wrapper above); dropping
+    # it here instead works the same on both (occAs, native.extra).
+    after =
+      lib.concatMapStringsSep " && "
+        (
+          cmd:
+          "setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=${nativeDir} nextcloud-occ ${cmd}"
+        )
+        [
+          "maintenance:mode --off"
+          "maintenance:data-fingerprint"
+          "files:scan --all"
+          "maintenance:repair"
+        ];
   };
 }

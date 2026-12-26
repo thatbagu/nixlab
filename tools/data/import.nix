@@ -101,6 +101,11 @@ mkTool {
       if appsData == null then "" else pkgs.writeText "nixlab-apps.json" (builtins.toJSON appsData)
     }}
     [[ -n "$data" ]] || die "import needs your lab's render (run it from your homelab repo)."
+    # The Kubernetes helper pod's own image: nixlab's pinned alpine, by
+    # digest (NIXLAB_IMPORT_HELPER_IMAGE: for the tests, a preloaded
+    # image's own tag - a cluster with no image of its own by that exact
+    # digest would need to pull it, same as any image it's never seen).
+    helperImage=''${NIXLAB_IMPORT_HELPER_IMAGE:-${images.alpine}}
 
     native=$(jq -c --arg a "$app" '.native[$a] // empty' "$data")
     k8s=$(jq -c --arg a "$app" '.kubernetes[$a] // empty' "$data")
@@ -303,9 +308,10 @@ mkTool {
         if [[ "$engine" == sqlite ]]; then
           echo "Database: sqlite, a plain file carried with its volume's data (no separate step)."
         elif [[ -n "$dbDump" ]]; then
-          local dumps request
+          local dumps request dumpFile
           dumps=$(jq -r '.loadPath.dumps' <<<"$database"); request=$(jq -r '.loadPath.request' <<<"$database")
-          echo "Database: postgres, loading $dbDump into $dumps (then touching $request, restarting $app): see $app's catalog page for the exact dump format it expects."
+          dumpFile=$(jq -r '.loadPath.dumpFile // empty' <<<"$database")
+          echo "Database: postgres, loading $dbDump as $dumps/$dumpFile (then touching $request, restarting $app): see $app's catalog page for the exact dump format it expects."
         else
           echo "Database: postgres, but no --db-dump was given: only files move. Give --db-dump <file> (a dump made the way $app's own catalog page describes) to carry the database over too."
         fi
@@ -379,9 +385,10 @@ mkTool {
       dbApplied=0
       if [[ "$database" != null ]] && [[ "$(jq -r '.engine' <<<"$database")" == postgres ]] && [[ -n "$dbDump" ]]; then
         dumps=$(jq -r '.loadPath.dumps' <<<"$database"); request=$(jq -r '.loadPath.request' <<<"$database")
-        base=$(basename "$dbDump")
-        "''${rsync_ssh[@]}" --rsync-path="sudo rsync" "$dbDump" "$user@$host:$dumps/$base" \
-          || die "couldn't copy $dbDump to $dumps on $node."
+        dumpFile=$(jq -r '.loadPath.dumpFile // empty' <<<"$database")
+        [[ -n "$dumpFile" ]] || die "$app's catalog entry has no meta.dbRestore.dumpFile (the exact name its load path expects): docs/catalog-entries-writing.md."
+        "''${rsync_ssh[@]}" --rsync-path="sudo rsync" "$dbDump" "$user@$host:$dumps/$dumpFile" \
+          || die "couldn't copy $dbDump to $dumps/$dumpFile on $node."
         on "$host" "sudo touch $(printf '%q' "$request")" || die "couldn't ask for the database to load ($request)."
         stopUnits=$(jq -r '.loadPath.native.stop // [] | join(" ")' <<<"$database")
         startUnits=$(jq -r '.loadPath.native.start // [] | join(" ")' <<<"$database")
@@ -391,6 +398,11 @@ mkTool {
         dbApplied=1
       fi
       [[ $dbApplied == 1 ]] || on "$host" "sudo systemctl start $(printf '%q' "$unit")" || die "couldn't start $unit on $node."
+      if [[ "$afterHook" != null ]]; then
+        afterCmd=$(jq -r 'if type == "string" then . else (.native // empty) end' <<<"$afterHook")
+        [[ -z "$afterCmd" ]] || on "$host" "$afterCmd" \
+          || echo "note: $app's after step failed on $node ($afterCmd): run it yourself once it's settled." >&2
+      fi
       echo "$app is back up on $node."
     else
       # --- apply: on Kubernetes ------------------------------------------------
@@ -419,10 +431,10 @@ mkTool {
         vols="$vols{\"name\":\"v$i\",\"persistentVolumeClaim\":{\"claimName\":\"$claim\"}},"
         i=$((i + 1))
       done
-      overrides="{\"spec\":{\"restartPolicy\":\"Never\",\"containers\":[{\"name\":\"importer\",\"image\":\"${images.alpine}\",\"command\":[\"sleep\",\"3600\"],\"volumeMounts\":[''${mounts%,}]}],\"volumes\":[''${vols%,}]}}"
+      overrides="{\"spec\":{\"restartPolicy\":\"Never\",\"containers\":[{\"name\":\"importer\",\"image\":\"$helperImage\",\"command\":[\"sleep\",\"3600\"],\"volumeMounts\":[''${mounts%,}]}],\"volumes\":[''${vols%,}]}}"
       cleanup_pod() { on "$master" "$k delete pod $(printf '%q' "$helper") --ignore-not-found --wait=false" 2>/dev/null || true; }
       trap 'cleanup_pod; cleanup' EXIT
-      on "$master" "$k run $(printf '%q' "$helper") --image=${images.alpine} --restart=Never --overrides=$(printf '%q' "$overrides")" \
+      on "$master" "$k run $(printf '%q' "$helper") --image=$(printf '%q' "$helperImage") --restart=Never --overrides=$(printf '%q' "$overrides")" \
         || die "couldn't start the helper pod to copy $app's data in."
       on "$master" "$k wait --for=condition=Ready pod/$(printf '%q' "$helper") --timeout=120s" \
         || die "the helper pod never became ready: $k describe pod/$helper on $master."
@@ -443,16 +455,17 @@ mkTool {
       done <"$plan"
       if [[ "$database" != null ]] && [[ "$(jq -r '.engine' <<<"$database")" == postgres ]] && [[ -n "$dbDump" ]]; then
         dumps=$(jq -r '.loadPath.dumps' <<<"$database"); request=$(jq -r '.loadPath.request' <<<"$database")
+        dumpFile=$(jq -r '.loadPath.dumpFile // empty' <<<"$database")
+        [[ -n "$dumpFile" ]] || die "$app's catalog entry has no meta.dbRestore.dumpFile (the exact name its load path expects): docs/catalog-entries-writing.md."
         dumpsClaim=$(jq -r --arg d "$dumps" '[.volumes[] | select(.path == $d) | .claim][0] // empty' <<<"$k8s")
         if [[ -n "$dumpsClaim" ]]; then
-          base=$(basename "$dbDump")
           requestInClaim="/nixlab-import/$dumpsClaim''${request#"$dumps"}"
           "''${rsync_ssh[@]}" "$dbDump" "$user@$master:$remoteStage/dump" || die "couldn't stage the database dump."
-          if on "$master" "$k cp $(printf '%q' "$remoteStage/dump") $(printf '%q' "$ns/$helper:/nixlab-import/$dumpsClaim/$base")" \
+          if on "$master" "$k cp $(printf '%q' "$remoteStage/dump") $(printf '%q' "$ns/$helper:/nixlab-import/$dumpsClaim/$dumpFile")" \
             && on "$master" "$k exec $(printf '%q' "$helper") -- touch $(printf '%q' "$requestInClaim")"; then
             :
           else
-            echo "note: couldn't ask for $app's database to load from $base (touch $request yourself after it comes up)." >&2
+            echo "note: couldn't ask for $app's database to load from $dumpFile (touch $request yourself after it comes up)." >&2
           fi
         fi
       fi
@@ -460,6 +473,11 @@ mkTool {
       on "$master" "rm -rf $(printf '%q' "$remoteStage")" || true
       on "$master" "$k scale $(printf '%q' "$kind/$wname") --replicas=''${replicas:-1}" || die "couldn't scale $app back up."
       on "$master" "$k rollout status $(printf '%q' "$kind/$wname") --timeout=15m" || die "$app didn't come back up: $k describe $kind/$wname on $master."
+      if [[ "$afterHook" != null ]]; then
+        afterCmd=$(jq -r 'if type == "string" then . else (.kubernetes // empty) end' <<<"$afterHook")
+        [[ -z "$afterCmd" ]] || on "$master" "$k exec $(printf '%q' "$kind/$wname") -- sh -c $(printf '%q' "$afterCmd")" \
+          || echo "note: $app's after step failed in $ns ($afterCmd): run it yourself once it's settled." >&2
+      fi
       echo "$app is back up in $ns."
     fi
   '';

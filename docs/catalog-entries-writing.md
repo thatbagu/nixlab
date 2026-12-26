@@ -163,9 +163,11 @@ import = {
     data = "/config";
   };
   # "sqlite" (a plain file in the volume, carried with it, no load step
-  # of its own) or "postgres" (a server database: also needs meta.dbRestore,
-  # its existing load path - the entry contract requires it then). Left
-  # out: no database, its data is files only.
+  # of its own) or "postgres" (a server database: also needs
+  # meta.dbRestore, its existing load path, with a dumpFile - the exact
+  # name it loads from, which nixlab import data copies --db-dump to -
+  # the entry contract requires both then). Left out: no database, its
+  # data is files only.
   database = "sqlite";
   # A hook, run once imported data is in place and the app has started
   # (same shape as a handover hook: a string, or { native; kubernetes; }).

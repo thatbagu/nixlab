@@ -256,9 +256,16 @@ in
   # `nixlab import data`, driving the real CLI end to end (PLAN.md Phase
   # M2): the same fixture-staging approach as the generic test above, but
   # imported through the built tool instead of a hand-written cp/chown
-  # (tests/vm/catalog-import-cli.nix). Native, file-only; a database app
-  # and Kubernetes are a follow-up.
+  # (tests/vm/catalog-import-cli.nix). Native, file-only.
   vm-catalog-import-cli = callTest ./catalog-import-cli.nix { };
+  # The same CLI, natively, through a database app's own handover load
+  # path (--db-dump; Nextcloud: the only entry with one today,
+  # tests/vm/catalog-import-cli-db.nix).
+  vm-catalog-import-cli-db = callTest ./catalog-import-cli-db.nix { };
+  # The same CLI, on Kubernetes (a file-only app: scaled to 0, a helper
+  # pod fills its claim, scaled back up, tests/vm/catalog-import-cli-
+  # kubernetes.nix).
+  vm-catalog-import-cli-kubernetes = callTest ./catalog-import-cli-kubernetes.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks

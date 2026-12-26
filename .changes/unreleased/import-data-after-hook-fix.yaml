@@ -1,0 +1,10 @@
+kind: Fixes
+body: |-
+  **`nixlab import data --apply` never ran an entry's `after` hook**
+  (`nixlab-import-cli-db`'s new end-to-end coverage): it was parsed from
+  the contract and shown in the dry run, but nothing ever invoked it once
+  the app was back up, so Nextcloud's own `occ maintenance:mode --off &&
+  ... files:scan --all && ...` (docs/importing-data.md: "the entry's own
+  `after` step... runs once it's back up") silently never ran. It's now
+  run, best-effort, after the app comes back up, natively and on
+  Kubernetes (through its own pod).
