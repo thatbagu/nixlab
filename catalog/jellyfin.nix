@@ -184,20 +184,14 @@ in
           inherit (sources.jellyfin-web) src npmDeps;
         });
       in
-      pkgs.jellyfin.override {
+      (pkgs.jellyfin.override {
         jellyfin-web = jellyfinWeb;
         # Its version, source and NuGet dependencies through its builder:
         # buildDotnetModule reads nugetDeps before mkDerivation, so
         # overrideAttrs can't change them.
-        #
-        # buildDotnetModule.override first: nixpkgs' own jellyfin now
-        # builds with its default dotnet-sdk (10.x, its current release,
-        # 12.4, needs it), but this release's global.json asks for
-        # exactly 9.0.0 - the one buildDotnetModule installs is whichever
-        # the *unoverridden* jellyfin would have needed, not this one's.
         buildDotnetModule =
           f:
-          (pkgs.buildDotnetModule.override { dotnet-sdk = pkgs.dotnetCorePackages.sdk_9_0; }) (
+          pkgs.buildDotnetModule (
             finalAttrs:
             (if lib.isFunction f then f finalAttrs else f)
             // {
@@ -205,7 +199,21 @@ in
               inherit (sources.jellyfin) src nugetDeps;
             }
           );
-      };
+      }).overrideAttrs
+        (old: {
+          # nixpkgs' own jellyfin now builds with its default dotnet-sdk
+          # (10.x, its current release, 12.4, needs it); this release's
+          # global.json asks for exactly 9.0.0, with no rollForward, so
+          # that 10.x (the only SDK installed: overriding buildDotnetModule's
+          # own dotnet-sdk argument doesn't change what dotnetConfigureHook
+          # installs here) is refused outright. jq (already a
+          # nativeBuildInput, for its own update script) widens it instead,
+          # the same way DOTNET_ROLL_FORWARD would for the runtime.
+          postPatch = (old.postPatch or "") + ''
+            jq '.sdk.rollForward = "latestMajor"' global.json > global.json.tmp
+            mv global.json.tmp global.json
+          '';
+        });
   };
   meta = {
     category = "Media";
