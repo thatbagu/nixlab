@@ -105,14 +105,19 @@ let
   # ..."), so this does the same joining, then runs it again, locally - as
   # root (machine.succeed already is), its own "sudo" calls are no-ops.
   fakeSsh = pkgs.writeShellScript "nixlab-import-cli-fake-ssh" ''
+    # rsync's own -e invocation splits "user@host" back into "-l user
+    # host" (not one "user@host" word), ahead of its "sudo rsync
+    # --server ..." words: -o/-l/-p/-i/-F (and the generic ssh flags that
+    # take a value) skip two, any other flag one, then the destination
+    # itself (the first word left that isn't a flag) is one more.
     while [ "$#" -gt 0 ]; do
       case "$1" in
-        -o) shift 2 ;;
+        -o | -l | -p | -i | -F) shift 2 ;;
         -*) shift ;;
         *) break ;;
       esac
     done
-    shift # the destination (user@host) itself
+    shift # the destination
     exec bash -c "$*"
   '';
   env = "NIXLAB_APPS_DATA=${appsDataFile} NIXLAB_IMPORT_CONTRACT=${contractFile} NIXLAB_IMPORT_PLAN=${planFile} NIXLAB_SSH=${fakeSsh}";
