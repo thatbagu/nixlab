@@ -58,6 +58,19 @@ let
       "standard"
     ])
   ) entries;
+  # A provider/engine/stack card's own tier (PLAN.md "2f-core"): "core" or
+  # "standard" (docs/catalog-entries.md, "Core provider tiers"); a platform
+  # service's card (never swappable) has none.
+  coreTierWrong = lib.filter (
+    e:
+    if lib.hasPrefix "platform-" e.name then
+      e.tier != null
+    else
+      !(lib.elem e.tier [
+        "core"
+        "standard"
+      ])
+  ) core;
   coreIncomplete = lib.filter (
     e:
     e.title == null
@@ -119,6 +132,11 @@ in
       }"
     )
     (is (apps != [ ] && core != [ ]) "catalog.json has both app and core entries")
+    (is (coreTierWrong == [ ])
+      "catalog.json's tier is \"core\" or \"standard\" for every provider/engine/stack card, null for a platform service's: ${
+        toString (map (e: e.name) coreTierWrong)
+      }"
+    )
     (is (coreIncomplete == [ ])
       "every core entry has a title, description, homepage, icon, choice and a vars.nix enable line: ${
         toString (map (e: e.name) coreIncomplete)

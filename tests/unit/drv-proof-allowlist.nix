@@ -7,7 +7,7 @@
 # whether it actually read the repo root isn't cheap at eval time); this
 # only has to prove today's nine whole-tree checks (repo.nix's five,
 # pins.nix's pins, scaffold.nix's scaffold, tools.nix's tool-library-root,
-# changelog.nix's changelog-merge) are still built that way.
+# changelog.nix's changelog-merge and changelog-fragment-nesting) are still built that way.
 {
   callTest,
   lib,
@@ -38,7 +38,7 @@ let
     inherit (pinsChecks) pins;
     inherit (scaffoldChecks) scaffold;
     inherit (toolsChecks) tool-library-root;
-    inherit (changelogChecks) changelog-merge;
+    inherit (changelogChecks) changelog-merge changelog-fragment-nesting;
   };
   unmarked = lib.attrNames (lib.filterAttrs (_: c: !(c.wholeTree or false)) wholeTree);
 in

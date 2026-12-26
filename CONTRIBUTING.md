@@ -21,7 +21,7 @@ There are no extra dev dependencies. The flake itself pulls everything in.
 
 ## What to work on
 
-Issues labeled [good first issue](https://github.com/nixlab-sh/nixlab/labels/good%20first%20issue) are small and self-contained. Other good first contributions:
+Issues labeled [good first issue](https://github.com/nixlab-sh/nixlab/labels/good%20first%20issue) are small and self-contained. The easiest place to start is a [catalog request](https://github.com/nixlab-sh/nixlab/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+label%3Acatalog) - one app, one file, with what "done" means already written out; see [Writing a Catalog Entry](https://nixlab.sh/docs/catalog-entries.html). Other good first contributions:
 
 - **New apps** - drop a module into `apps/` (`nix run .#new-app` scaffolds one; see `docs/adding-charts.md`). Platform services go under `modules/k8s/platform/` and are imported in `modules/k8s/nixidy.nix`. Check the render with `nix run .#render`.
 - **Start with `nix run .#new`** - `nix run .#new -- catalog-app <name>` or `nix run .#new -- platform-service <name>` writes the skeleton with everything it needs (its pin's stub, its switch, its changie fragment, its test hookup); the build refuses it, naming each `# TODO(new):` line left, until you've filled them in. Then `nix run .#fix`.
@@ -50,7 +50,7 @@ body: |-
   the person running a lab: what they'll notice, and what to do, if anything.
 ```
 
-Write it the way CHANGELOG.md's own entries read (see its history, or the [docs style guide](#writing-docs) below): short sentences, "you" and the active voice, reason before detail. Nothing else touches CHANGELOG.md directly - the release workflow batches every fragment into the next version's section (`changie batch` and `changie merge`; see [Releasing](#releasing)) and `tests/unit/changelog.nix`'s `changelog-merge` check keeps it byte-identical to that. A pull request that genuinely needs no fragment (a typo, something an earlier fragment already covers) can skip this with the `no-changelog` label instead.
+A fragment's body becomes one bullet, so a list inside it must be indented: four spaces in the YAML file (`    - item`), not two (`tests/unit/changelog.nix`'s `changelog-fragment-nesting` check enforces it). Write it the way CHANGELOG.md's own entries read (see its history, or the [docs style guide](#writing-docs) below): short sentences, "you" and the active voice, reason before detail. Nothing else touches CHANGELOG.md directly - the release workflow batches every fragment into the next version's section (`changie batch` and `changie merge`; see [Releasing](#releasing)) and `tests/unit/changelog.nix`'s `changelog-merge` check keeps it byte-identical to that. A pull request that genuinely needs no fragment (a typo, something an earlier fragment already covers) can skip this with the `no-changelog` label instead.
 
 A maintainer merges your pull request through GitHub's merge queue (added to the queue instead of merged by hand): it re-runs CI on your changes merged onto `main`'s latest tip before `main` ever gets them.
 

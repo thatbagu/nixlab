@@ -107,6 +107,12 @@ Notifications use the same `monitoring.alerts` settings and secrets as the clust
 
 With `statusPage.enable = true;`, Gatus runs on the gateway's node at `https://status.<domain>`, with a monitor per native app (at its `healthcheck` path, `/` by default).
 
+## Moving an app between machines
+
+Change an app's `node` (and push) and its data goes with it, the same [handover](./glossary.md#handover) a runtime switch uses between native and Kubernetes, here between two native nodes: per-app backups to S3 (`backups.apps.enable`) carry the data, no Kubernetes needed. The node it leaves hands its data over once the app has stopped there; the node it reaches restores it before starting the app, and never starts it empty if the old node hasn't (yet). See [Moving a native app between nodes](./catalog-entries-switching.md#moving-a-native-app-between-nodes) for what happens, the marker and conflict rules, and what to do if the old node is gone for good.
+
+This is VM-tested (`vm-native-move`, the same shape as `vm-no-kubernetes-multi`): writing data on one machine, moving the app to the other, and checking it's there (and stopped on the first).
+
 ## Switching back
 
 Turn `kubernetes.enable` back on and the nodes run k3s again on the next deploy. Native apps keep running natively, now routed by the Kubernetes gateway. To run one on Kubernetes, set its `runtime = "kubernetes"`: with per-app backups on, its data moves along automatically, the same way as on a running cluster (see [Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)).

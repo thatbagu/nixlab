@@ -1,0 +1,17 @@
+kind: Docs
+body: |-
+  **A contributor on-ramp for the catalog.** A "Request an app" issue
+  form (auto-labelled `app-request`) for asking that an app be added;
+  CONTRIBUTING.md and GOVERNANCE.md's co-maintainer path now point a
+  newcomer at an open `good first issue` catalog request as the easiest
+  first contribution. Also:
+    - `docs/roadmap.md` gets a "What's coming to the catalog" list, so
+      the next waves (documents and file sync, a media stack, a
+      dashboard, budgeting and other small apps, local AI, game
+      servers, the fediverse) are visible without reading an internal
+      plan.
+    - New labels: `app-request` and `catalog`, alongside the existing
+      `good first issue` and `help wanted`.
+    - A handful of real `good first issue` + `catalog` issues opened
+      for simple, standard-tier apps from the next wave (one container
+      image, no database or a simple one).

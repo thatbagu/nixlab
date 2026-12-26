@@ -23,6 +23,19 @@ Both tiers get the same things beyond that: their own generated page (`docs/apps
 
 **One maintainer.** nixlab has one maintainer today ([GOVERNANCE.md](https://github.com/nixlab-sh/nixlab/blob/main/GOVERNANCE.md)), which is honestly a risk for anyone who depends on it - but a smaller one than it looks: a lab is a pinned flake input, so it keeps working on its pinned release whatever happens to the project, and between plain NixOS and your own `restic` backups, you never lose your lab even if nixlab itself stalled. We'd still rather it didn't: nixlab wants more maintainers, and this guide, writing one catalog entry, is the natural first contribution. The path from there is review rights, then merge and release rights - said so in [GOVERNANCE.md](https://github.com/nixlab-sh/nixlab/blob/main/GOVERNANCE.md#continuity).
 
+## Core provider tiers
+
+The lab's own core services behind one interface - DNS (`dns.provider`), single sign-on (`sso.provider`), the gateway (`gateway.implementation`), GitOps (`gitops.engine`) and the pod network (`network.stack`) - have tiers too, the same idea as a catalog entry's `meta.tier` but a provider's own data (`tier` in its `contract.nix` or `meta.nix`, next to its `title`): required, `"core"` or `"standard"`.
+
+- **core**: the layer's default - what a fresh lab gets without choosing. Exactly one provider per layer, checked by a test (`tests/unit/core-dns.nix`, `sso.nix`, `core-gateway.nix`, `gitops.nix`). The gateway has both a native side and a Kubernetes side (`kubernetes.enable`), so it has one core per runtime: Traefik on Kubernetes, Caddy natively.
+- **standard**: every other provider - just as supported, not the default.
+
+Today: Pi-hole (DNS), Authelia (SSO), Traefik and Caddy (the gateway), Argo CD (GitOps) and flannel (the pod network) are core; Blocky, AdGuard Home and Technitium DNS Server, Dex, Cilium's gateway, Flux and Cilium (the pod network) are standard.
+
+A new provider defaults to `"standard"`: promoting one to core (replacing the layer's default) is a maintainer's call, not automatic - same reasoning as a catalog entry's tier, above.
+
+Shown from this same data: the website's [Apps page](https://nixlab.sh/apps.html)'s "Built in" cards (`lib/build/catalog-site.nix`, `tools/ci/apps-page.py`'s Tier filter) and [Choosing the Core](./choices.md)'s provider tables, which lead with each layer's core provider.
+
 This topic continues on five pages:
 
 - [Writing an Entry](./catalog-entries-writing.md): the minimal entry, its format, its display name and icon, its Kubernetes side, secrets, settings and parity.

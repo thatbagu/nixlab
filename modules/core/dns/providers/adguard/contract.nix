@@ -31,6 +31,9 @@ rec {
   homepage = "https://adguard.com/en/adguard-home/overview.html";
   # homarr-labs/dashboard-icons' svg/adguard-home.svg (pins/default.nix icons).
   icon = "adguard-home";
+  # standard (docs/catalog-entries.md, "Core provider tiers"): Pi-hole is DNS's
+  # core provider.
+  tier = "standard";
   # (No Helm chart, no overrides.<app> of its own.)
   overrides = [ ];
   # dns.dnssec maps to AdGuard Home's own dns.enable_dnssec (`settings`

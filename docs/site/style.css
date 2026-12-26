@@ -107,25 +107,6 @@ pre {
 	stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
 }
 .copy:hover { color: var(--hover); border-color: var(--hover); background: var(--pill); }
-/* The hero's example: vars.nix on the left, a browser mock of what it gives
-   you on the right (same auto-fit trick as .cards: stacked on a phone). */
-.hero-example {
-	display: grid; gap: 1rem; margin: 1.5rem 0;
-	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-	align-items: start;
-}
-.hero-example .code { margin: 0; }
-.browser { background: var(--box); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.browser-bar { display: flex; gap: .4rem; padding: .7rem; border-bottom: 1px solid var(--line); }
-.browser-bar span { width: .6rem; height: .6rem; border-radius: 50%; background: var(--line); }
-.browser-list { list-style: none; margin: 0; padding: 0; }
-.browser-list li {
-	display: flex; align-items: center; gap: .5rem; padding: .65rem .9rem;
-	font: 13px ui-monospace, monospace; color: var(--fg); border-top: 1px solid var(--line);
-	overflow-wrap: anywhere;
-}
-.browser-list li:first-child { border-top: 0; }
-.browser-list svg { width: .9rem; height: .9rem; flex: none; fill: none; stroke: var(--hl-str); stroke-width: 2; }
 .start {
 	display: inline-block; margin: .5rem 0 1rem; padding: .6rem 1.4rem;
 	background: var(--accent); color: var(--bg); border-radius: 6px;
@@ -183,6 +164,7 @@ b { color: var(--link); }
 a.card { display: block; text-decoration: none; transition: border-color .15s, background .15s; }
 a.card:hover { border-color: var(--hover); }
 a.card:hover h3 { color: var(--hover); }
+footer .disclaimer { margin: .5rem 0 0; font-size: 12px; }
 footer {
 	margin: 3rem 0 2rem; padding-top: 1rem; border-top: 1px solid var(--line);
 	color: var(--dim); font-size: 14px;

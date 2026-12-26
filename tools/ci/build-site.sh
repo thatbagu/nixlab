@@ -1,7 +1,8 @@
 # Builds the website into <outdir>: the landing pages (docs/site/) at its
-# root and the docs (mdBook) under docs/. Used by .github/workflows/docs.yml,
-# which deploys it, and by ci.yml's lint job, which checks its links and
-# anchors.
+# root and the docs (mdBook) under docs/, plus llms.txt, llms-full.txt and a
+# clean .md copy of every docs page (tools/ci/llms-txt.py). Used by
+# .github/workflows/docs.yml, which deploys it, and by ci.yml's lint job,
+# which checks its links and anchors.
 #
 #   tools/ci/build-site.sh <outdir> <version> [main-checkout]
 #
@@ -37,6 +38,16 @@ nix shell --inputs-from . nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build 
 # the real copy (from wherever this checkout has them) goes to the root
 # below.
 rm -rf "$out/docs/site"
+
+# llms.txt (https://llmstxt.org) + llms-full.txt, from docs/SUMMARY.md
+# (tools/ci/llms-txt.py: no hand-kept list of pages), and every docs page as
+# its own clean markdown next to its built HTML, so llms.txt's links (and an
+# agent reading one directly) land on markdown, not HTML.
+python3 "$here/llms-txt.py" docs "$out" https://nixlab.sh
+( cd docs && find . -name '*.md' -print0 ) | while IFS= read -r -d '' f; do
+  mkdir -p "$out/docs/$(dirname "$f")"
+  cp "docs/$f" "$out/docs/$f"
+done
 
 # Releases from before the website have no site/ at all: the docs alone,
 # with the root sending you to them. The landing pages moved from site/ to
