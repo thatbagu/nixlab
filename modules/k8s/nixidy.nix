@@ -14,7 +14,10 @@
 }:
 
 let
-  gitops = import ./backends/gitops { inherit lib; };
+  # The GitOps aspect (nixlab.core.gitops: core/default.nix), the same
+  # object modules/vars reads gitops.engine's enum from - no engine
+  # listing of its own here any more.
+  inherit (nixlab.core) gitops;
   engine = gitops.selected vars;
   inherit (nixlab) network;
   inherit (nixlab) leftovers;
@@ -76,52 +79,6 @@ let
   # until they're filled in, naming what's left: mkNixlab finds them
   # (lib/build/unfinished.nix).
   inherit (nixlab) unfinished;
-
-  # Every DNS provider (../core/dns/providers/<p>/) that has a kubernetes.nix:
-  # lexically sorted (builtins.readDir's own order), so providers/ is the
-  # one place a new provider needs its Kubernetes deployment added.
-  dnsProvidersDir = ../core/dns/providers;
-  kubernetesDnsImports =
-    lib.concatMap
-      (
-        p:
-        lib.optional (builtins.pathExists (dnsProvidersDir + "/${p}/kubernetes.nix")) (
-          dnsProvidersDir + "/${p}/kubernetes.nix"
-        )
-      )
-      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
-
-  # Every GitOps engine (./backends/gitops/<engine>/) that has an app.nix
-  # controller module (each self-gated: backends/gitops/default.nix):
-  # lexically sorted, so backends/gitops/ is the one place a new engine
-  # needs its controller added.
-  gitopsEnginesDir = ./backends/gitops;
-  gitopsAppImports =
-    lib.concatMap
-      (
-        e:
-        lib.optional (builtins.pathExists (gitopsEnginesDir + "/${e}/app.nix")) (
-          gitopsEnginesDir + "/${e}/app.nix"
-        )
-      )
-      (
-        lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir gitopsEnginesDir))
-      );
-
-  # Every network stack (./backends/network/stacks/<stack>/, the same
-  # folders as network/default.nix's own `stacks`) that has its own
-  # nixidy app (stacks/<stack>/<stack>-app.nix, e.g. cilium-app.nix: not
-  # every stack needs one).
-  networkStacksDir = ./backends/network/stacks;
-  networkStackNames = lib.attrNames (
-    lib.filterAttrs (_: type: type == "directory") (builtins.readDir networkStacksDir)
-  );
-  networkAppImports = lib.concatMap (
-    s:
-    lib.optional (builtins.pathExists (networkStacksDir + "/${s}/${s}-app.nix")) (
-      networkStacksDir + "/${s}/${s}-app.nix"
-    )
-  ) networkStackNames;
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -138,32 +95,30 @@ in
     # The shared nixlab.* options (healthchecks).
     ./interface.nix
   ]
-  # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
-  ++ gitopsAppImports
-  ++ [
-    ./platform/core/longhorn.nix
-  ]
-  ++ networkAppImports
+  # The GitOps aspect's own nixidy modules (nixlab.core.gitops
+  # kubernetesModules): one line here, no engine listing of its own to
+  # keep in sync.
+  ++ gitops.kubernetesModules
   ++ [
     ./native-apps.nix
     ./handover.nix
     # Isolation completed with the whole render (allowFrom by app, calls,
     # the automatic allows) and its report.
     ./isolation.nix
-    ./platform/core/metallb.nix
-    ./platform/core/gateway.nix
-    ./platform/core/secrets.nix
-    ./platform/core/edge.nix
-    ./platform/core/backups.nix
-    ./platform/core/app-backups.nix
-    ./platform/core/monitoring.nix
-    # Argo CD's, Longhorn's, Prometheus' and Alertmanager's UIs on routes.
-    ./platform/core/web-uis.nix
-    # Single sign-on's standalone providers (not the VPN pod's own, Dex's
-    # niche: ./platform/vpn below).
-    ./platform/core/sso.nix
   ]
-  ++ kubernetesDnsImports
+  # The network aspect's own nixidy modules (nixlab.core.network
+  # kubernetesModules): one line here too.
+  ++ nixlab.core.network.kubernetesModules
+  # Every platform/core/ feature (longhorn, metallb, the gateway, secrets,
+  # edge, backups, app-backups, monitoring, the UIs, single sign-on's
+  # standalone providers, ...), lexically sorted - no hand list to keep in
+  # sync with platform/core/ (nixlab.modulesIn, the same pattern as the
+  # provider folders below).
+  ++ nixlab.modulesIn ./platform/core
+  # The DNS aspect's own nixidy modules (core/dns/default.nix
+  # kubernetesModules): one line here, no provider listing of its own to
+  # keep in sync.
+  ++ nixlab.core.dns.kubernetesModules
   ++ [
     ../core/dns/records/externaldns.nix
     ../core/tls/cert-manager.nix
@@ -171,9 +126,11 @@ in
     ../core/tls/ca-page.nix
     ../core/dns/records/ddns.nix
     ./platform/vpn
-    # Built-in optional apps.
-    ./apps/status-page.nix
-    ./apps/auth.nix
+  ]
+  # Built-in optional apps (modules/k8s/apps/): status-page, auth today,
+  # lexically sorted - no hand list to keep in sync with apps/.
+  ++ nixlab.modulesIn ./apps
+  ++ [
     # Your changes to them (vars.nix overrides).
     ./overrides.nix
   ]
@@ -314,7 +271,7 @@ in
   # every CR), namespaces or the Gateway, whether by pruning or by deleting
   # its app: each engine says how (gitops/<engine>). The Gateway lives in its
   # implementation's app (traefik or cilium-gateway): switching
-  # implementations (ingress.implementation) hands it over in place, with
+  # implementations (gateway.implementation) hands it over in place, with
   # its certificates, instead of deleting it with the old app. The Gateway
   # API's admission policy and its binding (its install, fetched by its
   # pinned hash: pins/default.nix's releases.gateway-api) stay with the
@@ -375,10 +332,11 @@ in
     replace = nixlab.pinChartImages;
   };
 
-  # nixlab's LoadBalancer Services (at nginxIp, piholeIp, wireguardIp, Helm
-  # charts' included) get no NodePorts when the load balancer doesn't need
-  # them (network/default.nix lbNodePorts): a NodePort answers on every
-  # node, from anywhere, around the firewall's input rules.
+  # nixlab's LoadBalancer Services (at gateway.address, dns.address,
+  # vpn.address, Helm charts' included) get no NodePorts when the load
+  # balancer doesn't need them (network/default.nix lbNodePorts): a
+  # NodePort answers on every node, from anywhere, around the firewall's
+  # input rules.
   nixidy.objectTransforms.lb-no-node-ports = lib.mkIf (!network.lbNodePorts vars.layers) {
     match =
       obj:
@@ -386,8 +344,8 @@ in
       && (obj.spec.type or "") == "LoadBalancer"
       && lib.elem (obj.spec.loadBalancerIP or null) (
         lib.filter (ip: ip != null) [
-          vars.ipPools.nginxExternal
-          vars.ipPools.pihole
+          vars.ipPools.gateway
+          vars.ipPools.dns
           vars.ipPools.wireguard
         ]
       );

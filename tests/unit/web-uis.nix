@@ -44,22 +44,22 @@ let
   # the internal CA.
   ciliumNoLan = {
     network.stack = "cilium";
-    ingress.implementation = "cilium";
+    gateway.implementation = "cilium";
     nodes.tmaster.address = "192.168.1.10";
     metallb.enable = false;
     cloudflare.enable = false;
     # (Pi-hole's page is lan, fixed: it would need the lan gateway.)
-    pihole.enable = false;
+    dns.enable = false;
   };
   uisOf = overrides: (k8sVars overrides).webUis;
   errorsOf = overrides: (k8sVars overrides).errors;
   hasError = overrides: infix: lib.any (lib.hasInfix infix) (errorsOf overrides);
   # What a UI's setting is called.
-  settingOf = name: if name == "longhorn" then "longhorn.ui" else "monitoring.${name}.ui";
+  settingOf = name: if name == "longhorn" then "storage.longhorn.ui" else "monitoring.${name}.ui";
   publicOf =
     name:
     if name == "longhorn" then
-      { longhorn.ui.exposure = "public"; }
+      { storage.longhorn.ui.exposure = "public"; }
     else
       lib.recursiveUpdate monitoring { monitoring.${name}.ui.exposure = "public"; };
 
@@ -243,7 +243,7 @@ in
       ) "Prometheus' and Alertmanager's only with monitoring")
       (is (!(uisOf { gitops.engine = "flux"; }).argocd.enable) "no Argo CD route with Flux")
       (is (
-        !(uisOf { longhorn.ui.enable = false; }).longhorn.enable
+        !(uisOf { storage.longhorn.ui.enable = false; }).longhorn.enable
         && !(uisOf { gitops.ui.exposure = "none"; }).argocd.enable
       ) "turned off (enable = false, or exposure = \"none\")")
       (is (
@@ -293,7 +293,7 @@ in
             (uisOf (
               lib.recursiveUpdate (lib.recursiveUpdate ssoOverrides monitoring) {
                 network.stack = "cilium";
-                ingress.implementation = "cilium";
+                gateway.implementation = "cilium";
                 nodes.tmaster.address = "192.168.1.10";
                 metallb.enable = false;
                 lanGatewayIp = "192.168.1.195";
@@ -344,7 +344,7 @@ in
       (is (hasError
         (lib.recursiveUpdate (lib.recursiveUpdate ssoOverrides (publicOf name)) (
           if name == "longhorn" then
-            { longhorn.ui.login = false; }
+            { storage.longhorn.ui.login = false; }
           else
             { monitoring.${name}.ui.login = false; }
         ))
@@ -352,21 +352,27 @@ in
       ) "${name}: login = false makes public an error even with single sign-on")
     ]) unauthenticated
     ++ [
-      (is (hasError {
-        longhorn.ui.login = true;
-      } "longhorn.ui.login needs single sign-on") "login = true without single sign-on is an error")
+      (is (hasError
+        {
+          storage.longhorn.ui.login = true;
+        }
+        "storage.longhorn.ui.login needs single sign-on"
+      ) "login = true without single sign-on is an error")
       (is (hasError
         (lib.recursiveUpdate ssoOverrides {
-          longhorn.ui = {
+          storage.longhorn.ui = {
             login = true;
             exposure = "vpn";
           };
         })
-        "longhorn.ui.login is for exposure \"lan\" or \"public\""
+        "storage.longhorn.ui.login is for exposure \"lan\" or \"public\""
       ) "login = true with exposure = \"vpn\" is an error")
-      (is (hasError {
-        longhorn.ui.vpnGroups = [ "nosuch" ];
-      } "longhorn.ui: vpnGroups: \"nosuch\" isn't a VPN group") "an unknown VPN group is an error")
+      (is (hasError
+        {
+          storage.longhorn.ui.vpnGroups = [ "nosuch" ];
+        }
+        "storage.longhorn.ui: vpnGroups: \"nosuch\" isn't a VPN group"
+      ) "an unknown VPN group is an error")
       (is (errorsOf { gitops.ui.exposure = "public"; } == [ ]) "Argo CD's public is fine")
       (is
         (
@@ -736,7 +742,7 @@ in
         asked =
           if name == "longhorn" then
             {
-              longhorn.ui = {
+              storage.longhorn.ui = {
                 login = true;
                 exposure = "public";
               };

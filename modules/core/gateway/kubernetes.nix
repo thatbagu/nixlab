@@ -1,5 +1,5 @@
 # The gateway on Kubernetes: Traefik or Cilium's gateway
-# (ingress.implementation), through the Gateway API
+# (gateway.implementation), through the Gateway API
 # (modules/k8s/platform/core/gateway.nix): one Gateway with an HTTPS
 # listener and a cert-manager certificate per host, an HTTPRoute per app
 # (lib/apps/common.nix exposeRoute), lan routes behind an ipAllowList

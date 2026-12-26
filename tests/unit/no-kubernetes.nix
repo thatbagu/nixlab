@@ -54,7 +54,7 @@
             noAddress = mkTestLab {
               overrides = {
                 kubernetes.enable = false;
-                pihole.enable = false;
+                dns.enable = false;
                 nodes.tworker.address = "192.168.1.11";
               };
               extraAppModules = [
@@ -104,7 +104,7 @@
         (mkTestLab {
           overrides = {
             kubernetes.enable = false;
-            pihole.enable = false;
+            dns.enable = false;
             monitoring.enable = true;
           };
         }).nixosConfigurations.tworker.config.networking.firewall.extraInputRules
@@ -339,21 +339,22 @@
               };
             }
           )
-        )).systemd.services ? nixlab-ddns
+        )).systemd.services
+          ? nixlab-ddns
       )
     ) "cloudflare.ddns.enable = false: no DDNS (natively)")
     (is (
       let
-        p = mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; });
+        p = mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.dns.enable = true; });
         c = master p;
       in
       c.services.pihole-ftl.enable
       && lib.elem "192.168.1.10 whoami.yourdomain.example.com" c.services.pihole-ftl.settings.dns.hosts
-    ) "with pihole.enable: Pi-hole natively, the app's name pointing at the gateway")
+    ) "with dns.enable: Pi-hole natively, the app's name pointing at the gateway")
     (is (
       let
         c = master (
-          mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; })
+          mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.dns.enable = true; })
         );
       in
       lib.hasInfix "stevenblack-blocklist" c.systemd.services.nixlab-pihole-blocklist.script
@@ -363,7 +364,7 @@
       (
         let
           c = master (
-            mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; })
+            mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.dns.enable = true; })
           );
           inherit (c.systemd.services.nixlab-pihole-blocklist) script;
           ready = lib.head (lib.splitString "pi.hole" script);
@@ -377,10 +378,10 @@
     )
     (is (
       !((master (
-        mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = false; })
+        mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.dns.enable = false; })
       )).services.pihole-ftl.enable or false
       )
-    ) "pihole.enable = false: no Pi-hole")
+    ) "dns.enable = false: no Pi-hole")
   ];
 
 }

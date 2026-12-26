@@ -1,6 +1,6 @@
 # AdGuard Home without Kubernetes (vars.nix kubernetes.enable = false,
-# pihole.enable = true, dns.provider = "adguard"): nixpkgs'
-# services.adguardhome on the lab's DNS node (pihole.node, default the
+# dns.enable = true, dns.provider = "adguard"): nixpkgs'
+# services.adguardhome on the lab's DNS node (dns.node, default the
 # first master), in Pi-hole's place: your LAN's DNS with ad blocking, a web
 # UI (not routed by nixlab's gateway, as Pi-hole's isn't natively: reach it
 # directly at the node's address, port 3000, over the LAN or VPN). Every
@@ -46,7 +46,7 @@
 }:
 
 let
-  here = derived.core.pihole.node == hostname && derived.dnsProvider == "adguard";
+  here = derived.core.dns.node == hostname && derived.dnsProvider == "adguard";
   # What the lab's DNS serves, the same on Kubernetes (core/dns/): here,
   # every name the gateway serves as a record.
   labDns = nixlab.core.dns.for {
@@ -147,6 +147,6 @@ in
       allowedUDPPorts = [ adguard.ports.dns ];
     };
 
-    environment.persistence."/persist".directories = [ stateDirectory ];
+    nixlab.persist.directories.${stateDirectory} = { };
   };
 }

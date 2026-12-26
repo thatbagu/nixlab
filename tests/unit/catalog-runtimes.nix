@@ -96,7 +96,11 @@ in
           && pod.securityContext.seccompProfile.type == "RuntimeDefault"
           && (container "nextcloud").tty
           && (container "nextcloud").imagePullPolicy == "Never"
-          && (container "nextcloud").securityContext == { allowPrivilegeEscalation = false; }
+          &&
+            (container "nextcloud").securityContext == {
+              allowPrivilegeEscalation = false;
+              capabilities.add = [ "SYS_ADMIN" ];
+            }
           && (container "nextcloud").livenessProbe.httpGet.path == "/status.php"
           && (container "nextcloud").startupProbe.httpGet.path == "/status.php"
           && (obj "nextcloud" "Deployment").metadata.labels."nixlab.dev/kind" == "nixos-image"
@@ -438,7 +442,9 @@ in
       (is (
         lib.any (m: m.mountPath == "/data" && m.name == "whoami-data") container.volumeMounts
         && (obj "PersistentVolumeClaim").spec.resources.requests.storage == "1Gi"
-        && lib.any (v: v.namespace == "whoami" && v.claim == "whoami-data") env.nixlab.backupVolumes
+        && lib.any (v: v.namespace == "whoami" && v.claim == "whoami-data") (
+          lib.attrValues env.nixlab.backupVolumes
+        )
       ) "its volume, data: mounted at its Kubernetes path, its claim whoami-data, backed up")
       (is (
         (obj "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "lan"
@@ -522,9 +528,9 @@ in
           && !release.values.ingressRoute.dashboard.enabled
           && chart.nixidyEnv.config.nixlab.healthchecks.chartdemo == "/ping"
           && release.values.persistence.existingClaim == "chartdemo-data"
-          && lib.any (
-            v: v.namespace == "chartdemo" && v.claim == "chartdemo-data"
-          ) chart.nixidyEnv.config.nixlab.backupVolumes
+          && lib.any (v: v.namespace == "chartdemo" && v.claim == "chartdemo-data") (
+            lib.attrValues chart.nixidyEnv.config.nixlab.backupVolumes
+          )
         )
         "a chart entry: its values, apps.<name>.kubernetes over them (Helm values), its health path and backed-up claims"
       )
@@ -688,7 +694,7 @@ in
           && sys.environment.etc.machine-id.text != ""
           && !sys.systemd.oomd.enable
           && !sys.networking.resolvconf.enable
-          && lib.hasInfix "ForwardToConsole=yes" sys.services.journald.extraConfig
+          && sys.services.journald.settings.Journal.ForwardToConsole == "yes"
           && sys.services.nextcloud.enable
         )
         "the image's system: a container, PrivateUsers off for every unit, a machine id, the pod's DNS, the journal on the console, and the app"

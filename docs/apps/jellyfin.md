@@ -5,7 +5,7 @@
 
 Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like).
 
-[Homepage](https://jellyfin.org).
+[Homepage](https://jellyfin.org). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.jellyfin.enable = true;
@@ -42,3 +42,16 @@ apps.jellyfin.enable = true;
 |---|---|---|
 | `cache` | `2Gi` | no |
 | `var-lib-jellyfin` | `10Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `docker.io/jellyfin/jellyfin` | `cache` | `/cache` |
+| `docker.io/jellyfin/jellyfin` | `var-lib-jellyfin` | `/config` |
+| `lscr.io/linuxserver/jellyfin` | `cache` | `/config/cache` |
+| `lscr.io/linuxserver/jellyfin` | `var-lib-jellyfin` | `/config/data` |
+| `ghcr.io/hotio/jellyfin` | `cache` | `/config/cache` |
+| `ghcr.io/hotio/jellyfin` | `var-lib-jellyfin` | `/config/data` |

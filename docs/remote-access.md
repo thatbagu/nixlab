@@ -42,7 +42,7 @@ With `tailscale.enable`, the masters join your tailnet as **subnet routers**: th
 
 5. **On your phone or laptop**, install Tailscale and log in. On Linux, accept the route: `tailscale up --accept-routes`.
 
-6. **So app names work from outside**, point your domain at Pi-hole: admin console, **DNS → Add nameserver → Custom**, enter `piholeIp` and turn on **Restrict to domain** with your `domain`. Everything else keeps using your normal DNS.
+6. **So app names work from outside**, point your domain at Pi-hole: admin console, **DNS → Add nameserver → Custom**, enter `dns.address` and turn on **Restrict to domain** with your `domain`. Everything else keeps using your normal DNS.
 
 The auth key is only used the first time a node joins. Its tailnet identity is kept on `/persist`, so reboots and upgrades don't touch it. A new or reinstalled node needs the key to still be valid: make a new one when it expires (at most 90 days), and store it again with `nixlab secrets set tailscale_auth_key`.
 
@@ -86,7 +86,7 @@ tunnel = {
 `nixlab secrets sync` makes the tunnel's token; `nixlab secrets get tunnel_token` shows it. On the VPS, a NixOS machine:
 
 ```nix
-# the VPS's NixOS configuration (its flake: inputs.nixlab.url = "github:thatbagu/nixlab/v0.38.2";)
+# the VPS's NixOS configuration (its flake: inputs.nixlab.url = "github:nixlab-sh/nixlab/v0.41.0";)
 imports = [ nixlab.nixosModules.tunnel-server ];
 services.nixlab-tunnel-server = {
   enable = true;

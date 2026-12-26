@@ -23,10 +23,10 @@
 let
   lab = mkVmLab variants.single-blocky-vm;
   inherit (lab.vars._nixlab) derived;
-  # The DNS address (piholeIp: on one machine, the node's) and the
+  # The DNS address (dns.address: on one machine, the node's) and the
   # gateway's.
-  server = derived.ipPools.pihole;
-  gateway = derived.ipPools.nginxExternal;
+  server = derived.ipPools.dns;
+  inherit (derived.ipPools) gateway;
   host = "whoami.${derived.domain}";
   dig = name: "dig +short +time=2 +tries=1 @${server} ${name} A";
   # Blocky's namespace, objects and app (named after it).

@@ -3,14 +3,15 @@
 # it is driven: catalog/home-assistant.nix leaves its setup to the user),
 # and both survive a restart.
 #
-# tests/generate/catalog.nix's own generic VM test skips this entry
-# (catalog/home-assistant.nix, tests.vmGeneric = false: found testing it,
-# packed into a bucket with other entries, its own startup (a sizeable
-# Python import, its frontend assets) contended for the VM's four cores
-# badly enough that a neighbour's own health check timed out, long before
-# either was actually unhealthy), so this file covers what that one would
-# otherwise: up, through the gateway, and again after a restart, plus its
-# onboarding API (what it never checks for any entry).
+# tests/generate/catalog.nix's own generic VM test also covers this entry
+# (catalog/home-assistant.nix, tests.isolated: found testing it packed
+# into a bucket with other entries, its own startup, a sizeable Python
+# import and its frontend assets, contended for the VM's cores badly
+# enough that a neighbour's own health check timed out, long before
+# either was actually unhealthy, so it always gets a bucket of its own
+# now), up through the gateway and again after a restart, both natively
+# and across a runtime switch; this file adds its onboarding API, which
+# the generic one never checks for any entry.
 {
   pkgs,
   mkVmLab,

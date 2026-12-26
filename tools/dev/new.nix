@@ -3,17 +3,20 @@
 # In nixlab's repository (library):
 #   catalog-app <name>        catalog/<name>.nix (docs/catalog-entries.md), its
 #                             docs stub (catalog/docs/<name>.nix), its
-#                             image's stub in pins/default.nix, its line in
-#                             the CHANGELOG and its place in a catalog VM
-#                             test; it gets its own page automatically
-#                             (docs/apps/<name>.md, catalog/_apps-page.nix)
+#                             image's stub in pins/default.nix, its changie
+#                             fragment (.changes/unreleased/) and its place
+#                             in a catalog VM test; it gets its own page
+#                             automatically (docs/apps/<name>.md,
+#                             catalog/_apps-page.nix)
 #   platform-service <name> [--area core]
-#                             modules/k8s/platform/<area>/<name>.nix, imported
-#                             in modules/k8s/nixidy.nix, behind its switch
+#                             modules/k8s/platform/<area>/<name>.nix, picked
+#                             up automatically (modules/k8s/nixidy.nix
+#                             imports every platform/<area>/ module: no
+#                             import to add), behind its switch
 #                             (<name>.enable: modules/vars/options.nix, its
 #                             page in modules/vars/doc.nix, and
 #                             vars.features.<name>: modules/vars/derived/features.nix), its
-#                             image's stub, its CHANGELOG line
+#                             image's stub, its changie fragment
 # In a homelab repo:
 #   app <name> <image> <port> [--no-commit]
 #                             apps/<name>.nix: nixlab new-app's, as it is
@@ -82,6 +85,11 @@ let
         health = "/";
         # TODO(new): meta.exposure: who reaches it by default ("lan"; "vpn" for an app that holds secrets)
         exposure = "lan";
+        # "standard" (one recommended form): the safer default until this
+        # entry has both sides, their parity and switching proven
+        # (docs/catalog-entries.md, "Catalog tiers"); promote it to
+        # "popular" there once it does, and there's demand for it.
+        tier = "standard";
         # With single sign-on (docs/sso.md), its OIDC callback paths:
         # sso.redirectPaths = [ "/oauth2/callback" ];
         # It already gets its own page, docs/apps/@NAME@.md, generated
@@ -143,6 +151,14 @@ let
         native = config: { };
         kubernetes = k: { };
       };
+
+      # Its import section (docs/catalog-entries-writing.md, "The import
+      # section"): mostly derived already (its pinned image above, its
+      # volumes); add only what isn't, researched per app:
+      # import.alternatives = [ "lscr.io/linuxserver/@NAME@" ]; # popular, maintained images besides its own pin
+      # import.paths."lscr.io/linuxserver/@NAME@".data = "/config"; # only where an alternative's own layout differs
+      # import.database = "sqlite"; # or "postgres" (then also give meta.dbRestore, its load path)
+      # import.after = "..."; # a step once imported data is in place, same shape as a handover hook
     }
   '';
 
@@ -295,7 +311,7 @@ in
         # Its switch's name: fooBar for foo-bar.
         camel=$(sed -E 's/-([a-z0-9])/\U\1/g' <<<"$name")
         options=modules/vars/options.nix derived=modules/vars/derived/features.nix
-        doc=modules/vars/doc.nix nixidy=modules/k8s/nixidy.nix
+        doc=modules/vars/doc.nix
         pins=$(nixlab-update _pins-json) || die "couldn't read pins/default.nix"
         [[ ! -e catalog/$name.nix && ! -e catalog/$name ]] || die "\"$name\" is a catalog app already (catalog/$name)."
         for f in modules/k8s/platform/*/"$name".nix modules/k8s/platform/*/"$name"; do
@@ -335,25 +351,12 @@ in
             || die "couldn't find where to add $name in $file (in the block of /$2/): add it by hand."
           printf '%s\n' "$out" >"$file"
         }
-        # The CHANGELOG: its line first under Unreleased's "New" (made after
-        # "Upgrading" when there's none yet, and Unreleased too).
+        # A changie fragment (.changes/unreleased/<name>.yaml), kind New:
+        # CONTRIBUTING.md, Submitting changes.
         changelog() {
-          local out
-          [[ -f CHANGELOG.md ]] || return 0
-          out=$(line=$1 awk '
-            function add(header) { if (header) print "### New"; print ENVIRON["line"]; if (header) print ""; done = 1 }
-            /^## / && !done {
-              if (inU) add(1)
-              else if ($0 != "## Unreleased") { print "## Unreleased"; print ""; add(1) }
-              inU = ($0 == "## Unreleased")
-            }
-            inU && !done && /^### / && $0 != "### Upgrading" {
-              if ($0 == "### New") { print; add(0); next }
-              add(1)
-            }
-            { print }
-            END { if (!done) exit 1 }' CHANGELOG.md) || die "couldn't add $name to CHANGELOG.md: add it by hand."
-          printf '%s\n' "$out" >CHANGELOG.md
+          changelogFile=".changes/unreleased/$name.yaml"
+          mkdir -p .changes/unreleased
+          printf 'kind: New\nbody: |-\n  %s\n' "$1" >"$changelogFile"
         }
         # The image's stub, through the update tool: pins/default.nix in its
         # one layout.
@@ -373,7 +376,7 @@ in
           written+=("$docsFile")
           git add --intent-to-add "$docsFile" 2>/dev/null || true
           pin_stub
-          changelog "- **$name in the catalog** (\`apps.$name.enable = true\`): TODO(new): one line on what it does for you."
+          changelog "**$name in the catalog** (\`apps.$name.enable = true\`): TODO(new): one line on what it does for you."
           # Tested with the catalog's other apps (tests/vm/catalog.nix): it
           # comes up, answers through the gateway, and again after a restart.
           vm_out=$(app="    \"$name\"" awk '
@@ -385,7 +388,7 @@ in
             || die "couldn't add $name to vm-catalog-1 in tests/vm/default.nix: add it to a vm-catalog-* group by hand."
           printf '%s\n' "$vm_out" >tests/vm/default.nix
           written+=(tests/vm/default.nix)
-          next="fill in each \"# TODO(new):\" line of $file and $docsFile (the build names those left), its image in pins/default.nix (images.$name), and its CHANGELOG line"
+          next="fill in each \"# TODO(new):\" line of $file and $docsFile (the build names those left), its image in pins/default.nix (images.$name), and its changie fragment ($changelogFile)"
         else
           areas=()
           for d in modules/k8s/platform/*/; do
@@ -394,20 +397,19 @@ in
           [[ " ''${areas[*]} " == *" $area "* ]] || die "--area: one of ''${areas[*]} (modules/k8s/platform/<area>/)."
           file=modules/k8s/platform/$area/$name.nix
           fill ${templates.platform} >"$file"
-          written+=("$file" "$nixidy" "$options" "$doc" "$derived")
-          insert_after "$nixidy" "^    \\./platform/$area/" "    ./platform/$area/$name.nix"
+          written+=("$file" "$options" "$doc" "$derived")
           insert_before_close "$options" '^  options = \{$' "$(fill ${templates.option})"
-          insert_after "$doc" '^        "pihole"$' "        \"$camel\""
+          insert_after "$doc" '^        "certManager"$' "        \"$camel\""
           insert_before_close "$derived" '^    features = \{$' "      $camel = bool \"$name (modules/k8s/platform/$area/$name.nix).\";"
           insert_before_close "$derived" '^    features = lib\.mapAttrs \(_: on: on && d\.kube\) \{$' "      $camel = config.$camel.enable;"
           pin_stub
-          changelog "- **$name, a platform service** (\`$camel.enable = true\`): TODO(new): one line on what it does for the lab."
-          next="fill in each \"# TODO(new):\" line of $file and $options (the render names those left), its image in pins/default.nix (images.$name), and its CHANGELOG line"
+          changelog "**$name, a platform service** (\`$camel.enable = true\`): TODO(new): one line on what it does for the lab."
+          next="fill in each \"# TODO(new):\" line of $file and $options (the render names those left), its image in pins/default.nix (images.$name), and its changie fragment ($changelogFile)"
         fi
         nixfmt "''${written[@]}" || die "nixfmt refused what was written (above): fix it by hand."
-        written+=(pins/default.nix CHANGELOG.md)
+        written+=(pins/default.nix "$changelogFile")
         # Flakes only see the files git knows about.
-        git add --intent-to-add "$file" 2>/dev/null || true
+        git add --intent-to-add "$file" "$changelogFile" 2>/dev/null || true
         echo "Wrote ''${written[*]}."
         echo "Next: $next; then nix run .#fix."
       '';

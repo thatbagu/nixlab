@@ -35,7 +35,7 @@
         (lib.all (e: builtins.pathExists (../../modules/k8s/backends/gitops + "/${e}/app.nix")) (
           lib.attrNames gitops.engines
         ))
-        "every engine has its own app.nix controller module, imported by modules/k8s/nixidy.nix's readDir-derived list"
+        "every engine has its own app.nix controller module, in gitops.kubernetesModules (modules/k8s/nixidy.nix imports it in one line)"
       )
     ];
 
@@ -123,7 +123,7 @@
           builtins.readFile "${r}/cilium/DaemonSet-cilium.yaml"
         )
       ) "a change to Cilium's settings restarts its operator and agents")
-      # Switching gateways (ingress.implementation): the old app's removal
+      # Switching gateways (gateway.implementation): the old app's removal
       # leaves the Gateway (and its certificates) for the new one to adopt.
       (is (lib.hasInfix "Delete=false" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml")) "the Gateway is never deleted by Argo CD (it moves between implementations' apps)")
       (is (lib.hasInfix "kustomize.toolkit.fluxcd.io/prune: disabled" (builtins.readFile "${labs.flux.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml")) "nor by Flux")
@@ -321,7 +321,7 @@
     )
     (is (
       labs.default.nixidyEnv.config.applications.argocd.helm.releases.argocd.values.configs.cm
-      ? "resource.customizations.health.gateway.networking.k8s.io_Gateway"
+        ? "resource.customizations.health.gateway.networking.k8s.io_Gateway"
     ) "argocd: a Gateway is healthy once accepted, while its certificates are still being issued")
   ];
 

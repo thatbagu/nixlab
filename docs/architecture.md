@@ -1,6 +1,8 @@
 # Architecture
 
 > **The short version** is [How It Works](./how-it-works.md). This page is the full picture.
+>
+> **Where nixlab is heading** is [Architecture Direction](./architecture-direction.md).
 
 ## Cluster topology
 
@@ -38,15 +40,15 @@ graph TD
 
 ## nixlab and your repo
 
-nixlab is a library flake. Your deployment is a separate, small repo, made with `nix flake init -t github:thatbagu/nixlab/v0.38.2`. Its `flake.nix` is one call:
+nixlab is a library flake. Your deployment is a separate, small repo, made with `nix flake init -t github:nixlab-sh/nixlab/v0.41.0`. Its `flake.nix` is one call:
 
 ```nix
 # flake.nix
-inputs.nixlab.url = "github:thatbagu/nixlab/v0.38.2";
+inputs.nixlab.url = "github:nixlab-sh/nixlab/v0.41.0";
 outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 ```
 
-`mkFlake` reads `vars.nix`, `secrets.yaml`, `hosts/<hostname>/hardware-configuration.nix` and `apps/` from your repo. It returns the whole flake: `nixosConfigurations`, the Colmena hive, the Kubernetes render (`nixidyEnvs`), the `nix run` tools and the checks.
+`mkFlake` reads `vars.nix`, `secrets.yaml`, `hosts/<hostname>/hardware-configuration.nix` and `apps/` from your repo. It returns the whole flake: `nixosConfigurations`, the [Colmena](./glossary.md#colmena) hive, the Kubernetes render (`nixidyEnvs`), the `nix run` tools and the checks.
 
 Three extension points, all set in your `flake.nix`:
 
@@ -90,7 +92,7 @@ Inside nixlab (`lib.mkNixlab`, `lib/build/mk-nixlab.nix`), your vars reach every
 
 2. **`modules/nixos/base/node.nix`** looks up `vars.nodes.${hostname}` to set the `master` flag for k3s. It reaches the module as the argument `nodeVars`, which the disk layout also reads.
 
-3. **`modules/vars/derived.nix`** derives the Kubernetes-side settings from it: namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on. Every [nixidy](https://nixidy.dev) module reads those settings. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
+3. **`modules/vars/derived.nix`** derives the Kubernetes-side settings from it: [namespaces](./glossary.md#namespace), IP pools, TLS issuers, `gitRepository`, which built-in apps are on. Every [nixidy](./glossary.md#nixidy) module reads those settings. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
 
 ```mermaid
 graph LR
@@ -189,13 +191,13 @@ Kubernetes resources are described in Nix with [nixidy](https://nixidy.dev), and
 
 With `gitops.engine = "flux"`, Flux deploys them instead: see [Flux instead of Argo CD](#flux-instead-of-argo-cd). With `gitops.enable = false` there's no GitOps controller at all, and the master hands every app's manifests to k3s' auto-deploy directory instead.
 
-To install Argo CD yourself instead, or into an existing cluster, set `modules.k8s.bootstrap = false` and apply `argocd/` from the rendered branch, plus the output of `nix run github:arnarg/nixidy/v0.23.1 -- bootstrap .#homelab`.
+To install Argo CD yourself instead, or into an existing cluster, set `modules.k8s.bootstrap = false` and apply `argocd/` from the [rendered branch](./glossary.md#rendered-branch), plus the output of `nix run github:arnarg/nixidy/v0.23.1 -- bootstrap .#homelab`.
 
 `modules/k8s/nixidy.nix` sets these defaults:
 
 - Every app **auto-syncs, self-heals and prunes**. Removing a resource from Nix deletes it from the cluster. Manual `kubectl` edits are reverted.
 - **An app no longer rendered** — turned off in `vars.nix`, or its file removed — goes with what it deployed, not only its Application. Every Application has Argo CD's background finalizer.
-- **Longhorn doesn't auto-sync.** A push reaches storage only as a safe step: one minor version at a time, with every volume healthy. The master's `nixlab-longhorn-update` checks that before syncing it (`longhorn.autoUpdate`, see [Longhorn upgrades](./services.md#longhorn-upgrades)). Its chart's uninstall Job is filtered out of the render, and it opts out of the finalizer, so turning Longhorn off leaves it in place.
+- **Longhorn doesn't auto-sync.** A push reaches storage only as a safe step: one minor version at a time, with every volume healthy. The master's `nixlab-longhorn-update` checks that before syncing it (`storage.longhorn.autoUpdate`, see [Longhorn upgrades](./services.md#longhorn-upgrades)). Its chart's uninstall Job is filtered out of the render, and it opts out of the finalizer, so turning Longhorn off leaves it in place.
 - **PersistentVolumeClaims, CRDs, Namespaces and the Gateway** carry `Prune=false,Delete=false`. Argo CD never deletes storage, a CRD (which would delete every resource of that kind), a namespace or the Gateway, whether by pruning or with its app. The Gateway API's admission policy carries the same protection, since it stays with its CRDs.
 - `syncWave` orders the apps: storage and MetalLB first (0), then MetalLB's config and the gateway (1), the DNS server and cert-manager (2), DNS records and issuers (3), and the VPN and apps last (4).
 
@@ -233,9 +235,9 @@ Where nixlab offers alternatives, each one implements the same small interface i
 | GitOps engine | `gitops.engine` | `modules/k8s/backends/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
 | Network stack | `network.stack` | `modules/k8s/backends/network/stacks/<stack>/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
 
-The gateway (`ingress.implementation`: Traefik or Cilium's) is two cases in `modules/k8s/platform/core/gateway.nix` instead.
+The gateway (`gateway.implementation`: Traefik or Cilium's) is two plain functions, `modules/core/gateway/providers/{traefik,cilium}/`, merged by `modules/k8s/platform/core/gateway.nix` with `lib.mkMerge` instead of a second `imports` list (which could reorder a list-typed option between them); `gateway.implementation` itself is still a hand-typed enum, not yet derived from the folder.
 
-`ingress.implementation` can be switched on a running cluster. The Gateway (protected from deletion) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off, because it dropped the traffic of Cilium's proxy to the pods. This is VM-tested both ways (`vm-gateway-switch`).
+`gateway.implementation` can be switched on a running cluster. The Gateway (protected from deletion) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off, because it dropped the traffic of Cilium's proxy to the pods. This is VM-tested both ways (`vm-gateway-switch`).
 
 A test checks that every implementation provides its whole interface.
 
@@ -263,11 +265,11 @@ Per runtime:
 | Pi-hole's own names | `pihole.home`, `pihole.test`, `pihole.<domain>` | none (no web UI route) |
 | Ad list | Pi-hole's own default (Steven Black's, downloaded) | nixpkgs' copy, loaded by `nixlab-pihole-blocklist` |
 
-On Kubernetes, the gateway's address is dynamic (`nginxIp`, or `lanGatewayIp` for lan apps) and Kubernetes assigns it. So `records` holds only the VPN-only names there, and ExternalDNS watches the HTTPRoutes and writes every routed name at that address instead. Writing them as static records would change what's deployed. Natively, every route is a static record at the gateway's node, and a vpn app's is one at the VPN server. The parity test checks that the native records name exactly what ExternalDNS publishes, plus Pi-hole's own VPN-only records. `tests/unit/core-dns.nix` holds the conformance and parity checks.
+On Kubernetes, the gateway's address is dynamic (`gateway.address`, or `lanGatewayIp` for lan apps) and Kubernetes assigns it. So `records` holds only the VPN-only names there, and ExternalDNS watches the HTTPRoutes and writes every routed name at that address instead. Writing them as static records would change what's deployed. Natively, every route is a static record at the gateway's node, and a vpn app's is one at the VPN server. The parity test checks that the native records name exactly what ExternalDNS publishes, plus Pi-hole's own VPN-only records. `tests/unit/core-dns.nix` holds the conformance and parity checks.
 
 DNS has a second axis: the provider (`dns.provider`), which picks the DNS server itself. An implementation is one provider on one runtime — `pihole-kubernetes`, `pihole-native`, `blocky-kubernetes`, `blocky-native`, and so on. The runtime's file (`kubernetes.nix` or `native.nix`) says where the routes, the gateway's address and the server's address come from. The provider's own file (`modules/core/dns/providers/pihole/contract.nix`, `.../blocky/contract.nix`, and so on) says whether routed names come from ExternalDNS or from the provider's own records. Everything that reads the lab's DNS — the gateway's edge proxy, ExternalDNS, the VPN's DNS, the leftover records' cleanup, the docs — reads `for`, the same whichever provider is picked.
 
-Blocky has no ExternalDNS provider. So on Kubernetes, its `records` hold every route (at the address the gateway's Services have: `nginxIp`, or `lanGatewayIp` for lan apps on Cilium's lan Gateway) plus the VPN-only names, all in its ConfigMap. Natively it gets the same records Pi-hole does.
+Blocky has no ExternalDNS provider. So on Kubernetes, its `records` hold every route (at the address the gateway's Services have: `gateway.address`, or `lanGatewayIp` for lan apps on Cilium's lan Gateway) plus the VPN-only names, all in its ConfigMap. Natively it gets the same records Pi-hole does.
 
 AdGuard Home and Technitium DNS Server work the same way as Blocky: every name comes from the render, but each keeps a web UI and query log like Pi-hole's. Technitium has no config file of its own, so its deployments converge it through its own HTTP API instead of rendering one.
 
@@ -285,7 +287,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | a webApp in the `status` namespace (`modules/k8s/apps/status-page.nix`), also with `exposure = "none"` (no route) | on the gateway's node (`gateway.node`), on localhost behind its Caddy (`modules/nixos/native/gateway`), only with a route |
+| Runs | a webApp in the `status` namespace (`modules/k8s/apps/status-page.nix`), also with `exposure = "none"` (no route) | on the gateway's node (`gateway.node`), on localhost behind its Caddy (`modules/core/gateway/caddy`), only with a route |
 | Monitors | every app's route (`nixlab.routes`: webApps, charts, native apps) at its backend Service, from inside the cluster, grouped by namespace | every native app with a host, at its node and port (localhost on the gateway's node, the same address its Caddy proxies to), grouped by app name |
 | Page | header `Status` | Gatus' own header |
 
@@ -309,7 +311,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | the monitoring namespace's charts (`modules/k8s/platform/core/monitoring.nix`): the light flavor's prometheus chart, or kube-prometheus-stack | Prometheus and Alertmanager on `monitoring.node` (`modules/nixos/native/monitoring`), the exporters on every node |
+| Runs | the monitoring namespace's charts (`modules/k8s/platform/core/monitoring.nix`): the light flavor's prometheus chart, or kube-prometheus-stack | Prometheus and Alertmanager on `monitoring.node` (`modules/core/monitoring/prometheus`), the exporters on every node |
 | Its own rules | its flavor's own rules, plus the GitOps controller in use's alerts | `nixlab.nodes`: `NodeDown`, `NodeFilesystemAlmostFull`, the essentials' `NodeSystemdUnitFailed`, its `Watchdog` |
 | Secrets | the Secret, mounted at `/etc/alertmanager/secrets/alertmanager-notifications/` | systemd credentials |
 | Scrapes a node | node-exporter as a DaemonSet (the host's root at `/host/root`), smartctl at each Kubernetes node's address | each node's address (localhost on its own) |
@@ -334,7 +336,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | a pod in `wireguard-system` (`modules/k8s/platform/vpn/`): `wg0.conf` from a template its init container fills in with the keys present | `wg0` on `vpn.node` (`modules/nixos/native/vpn`), from a sops template |
+| Runs | a [pod](./glossary.md#pod) in `wireguard-system` (`modules/k8s/platform/vpn/`): `wg0.conf` from a template its init container fills in with the keys present | `wg0` on `vpn.node` (`modules/core/vpn/wireguard`), from a sops template |
 | Per-peer chain | in the pod's own `FORWARD` (its network namespace) | in the node's `FORWARD` (iptables-nft, beside the NixOS firewall's nftables table), plus the gateway's ports on the same node, per peer, in the NixOS firewall's input rules |
 | VPN-only sites | the pod's Caddy, each site with its own certificate, proxying to the app's Service | the gateway's Caddy on the same node, proxying to the app's node |
 | Single sign-on | Dex in the pod, behind its Caddy, which vouches for each user by address | none |
@@ -343,7 +345,7 @@ The pod's own module is split by concern:
 
 | File | What |
 |---|---|
-| `default.nix` | the ConfigMap, the Deployment, the Services, single sign-on's clients |
+| `default.nix` | the ConfigMap, the [Deployment](./glossary.md#deployment), the Services, single sign-on's clients |
 | `wireguard.nix` | the server config, the init container, the client configs |
 | `firewall.nix` | the server's iptables: forwarding, NAT, the per-peer chain |
 | `caddy.nix` | the VPN-only sites, the certificates, the watcher that restarts Caddy on a renewal, the filter that leaves out a site whose certificate isn't there yet |
@@ -372,7 +374,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | Traefik or Cilium's gateway (`modules/k8s/platform/core/gateway.nix`): one Gateway, an HTTPS listener and a cert-manager certificate per host, an HTTPRoute per app (`lib/apps/common.nix` `exposeRoute`, which registers each route's entry), the `https-redirect` route | Caddy on `gateway.node` (`modules/nixos/native/gateway`): a site per route, `security.acme` or Caddy's internal CA, Caddy's own redirect |
+| Runs | Traefik or Cilium's gateway (`modules/k8s/platform/core/gateway.nix`): one Gateway, an HTTPS listener and a cert-manager certificate per host, an HTTPRoute per app (`lib/apps/common.nix` `exposeRoute`, which registers each route's entry), the `https-redirect` route | Caddy on `gateway.node` (`modules/core/gateway/caddy`): a site per route, `security.acme` or Caddy's internal CA, Caddy's own redirect |
 | Routes | every exposure entry but `none`, nixlab's own pages included (a vpn one is served by the VPN pod's Caddy instead) | every native app with a host and a route, then the status page (a vpn one is a site at the VPN server's address on the same node) |
 | lan | `lanSources` plus the pod network (VPN users arrive masqueraded to the WireGuard pod, in-cluster callers from it), through an ipAllowList middleware (Traefik) or on the lan Gateway's Service (Cilium) | `lanSources` plus the machine itself, in each site's matcher. lan sites refuse the VPN's other peers at the VPN address |
 | Upstream | the route's Service (`http://<service>.<namespace>.svc.cluster.local:<port>`) | the app's node and port (localhost on the gateway's own) |
@@ -405,6 +407,8 @@ The nodes' secrets live in `secrets.yaml`, encrypted with [SOPS](https://github.
 The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in `secrets/k8s/`. The GitOps controller decrypts them in the cluster, or, without one, the master does. `modules/k8s/secrets.nix` and `modules/k8s/secret-values.nix` say which Secrets exist and where each value comes from, and `nixlab secrets` manages the files. Decrypted values never go through git, CI or the render.
 
 ## Security model
+
+One past weakness, fixed: labs set up before [the cluster's key](./secrets.md#the-clusters-key) existed gave the cluster the nodes' key, so it could also decrypt the nodes' secrets. New labs separate the two, and `nixlab doctor --fix` moves an older lab over.
 
 - **Apps with your data are VPN-only by default** (the catalog's Nextcloud and Vaultwarden, `exposure = "vpn"`). They get no route through the gateway. Their hosts resolve, in the lab's DNS server, to `10.0.100.1` — the VPN proxy, unreachable without the VPN — with no public record.
 - **Single sign-on can't be forged.** Caddy maps the client's VPN address to a VPN user, and vouches for it to Dex (today's provider, reachable only from Caddy), stripping any identity header a client sends. WireGuard ties every key to one VPN address, so a peer can't pose as another.

@@ -64,7 +64,15 @@ let
     import ../../modules/vars
       {
         inherit lib;
-        nixlab = nixlabLib;
+        # Every aspect's enum (dns.provider, sso.provider, gitops.engine,
+        # network.stack) and the checks across them (modules/vars/derived/
+        # assertions.nix, platform.nix) read nixlab.core directly, the
+        # same object nixidyEnv's and specialArgsFor's own `nixlab` gets
+        # below - not nixlab.interfaces, the second loader only ever read
+        # for docs generation (docs/architecture-direction.md).
+        nixlab = nixlabLib // {
+          inherit core;
+        };
       }
       {
         inherit vars extraVarsModules;
@@ -142,13 +150,12 @@ let
     userVars = allVars;
     nixpkgs = inputs.nixpkgs.narHash or "";
   };
-  # The pod network and load balancer (k8s/backends/network/), picked once
-  # for the whole lab: vars (nixidy's) and derived (NixOS') are both
+  # The pod network and load balancer (nixlab.core.network, reused instead
+  # of importing k8s/backends/network a second time), picked once for the
+  # whole lab: vars (nixidy's) and derived (NixOS') are both
   # allVars._nixlab.derived, so this is the same value either module reads
   # it as.
-  network =
-    (import ../../modules/k8s/backends/network { inherit lib; }).selected
-      allVars._nixlab.derived;
+  network = core.network.selected allVars._nixlab.derived;
   # Without Kubernetes, every app must run natively.
   kube = allVars.kubernetes.enable;
   needsKubernetes =
@@ -357,6 +364,28 @@ let
         networking.hostName = hostname;
         nixpkgs.hostPlatform = nodeSystem hostname;
         nixpkgs.config.allowUnfree = true;
+        # comin's own module (below) reads its package (services.comin.package)
+        # off pkgs.comin - comin's flake never puts that there itself (its
+        # own nixosModules.default is just the module; pkgs.comin is its
+        # overlays.default, applied here, next to importing the module).
+        # Lazy either way: nothing forces building it unless autoUpgrade.mode
+        # = "continuous" turns services.comin.enable on.
+        nixpkgs.overlays = [ inputs.comin.overlays.default ];
+      }
+      # The explicit merge-order bands (lib/helpers/order.nix), for every
+      # writer of an order-sensitive `lines` option
+      # (networking.firewall.extraInputRules, a systemd service's
+      # preStart): a config option, not the `nixlab` module argument, since
+      # VM tests give extra nodes theirs only as _module.args, which a
+      # module reached through `imports` can't use for a function argument
+      # (specialArgsFor below); `config` doesn't have that restriction.
+      {
+        options.nixlab.order = lib.mkOption {
+          type = lib.types.attrsOf lib.types.int;
+          internal = true;
+          readOnly = true;
+          default = nixlabLib.order;
+        };
       }
       ../../modules/nixos/base/node.nix
       (hardwareConfigChecked hostname)

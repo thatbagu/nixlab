@@ -8,10 +8,31 @@
 # writable cgroup (theirs only: cgroup namespace and nsdelegate), so systemd
 # can run its units in it (containerdRuntime, written on every Kubernetes
 # node: modules/nixos/cluster/k3s.nix), and a RuntimeClass naming it. The
-# pod keeps the default capabilities, no privilege escalation and the
-# RuntimeDefault seccomp profile, so systemd can't set up what needs more:
-# the settings in `refused` (a unit using one is refused at build time) and
+# pod keeps the default capabilities plus CAP_SYS_ADMIN (added back only for
+# this RuntimeClass's pods: modules/apps/catalog.nix's fallbackImage - a unit
+# with a non-root User= and almost any common hardening setting needs it,
+# and CAP_SETPCAP, just to keep running once it drops root, not to set up
+# anything real), no privilege escalation and the RuntimeDefault seccomp
+# profile, so systemd still can't set up what needs more than that: the
+# settings in `refused` (a unit using one is refused at build time) and
 # PrivateUsers (turned off for every unit: base).
+#
+# CAP_SYS_ADMIN inside a pod's own user namespace is nothing like
+# CAP_SYS_ADMIN on the host's: Kubernetes gives the pod its own (spec.hostUsers
+# = false, modules/apps/catalog.nix's fallbackImage), mapping its root to an
+# unprivileged range on the node, so the capability (and anything a nested
+# mount namespace does with it) is confined there - never real root on the
+# node. Kubernetes' own user namespaces are beta, on by default since 1.33
+# (UserNamespacesSupport), and this RuntimeClass still runs the same runc
+# (io.containerd.runc.v2) every other pod does, which supports them; the
+# only real requirements are the containerd and kernel versions k3s and the
+# nodes already clear by a wide margin (k3s 1.35 bundles containerd >= 2.1,
+# nodes run whatever kernel nixpkgs currently ships, both well past
+# containerd 2.0 and Linux 6.3, the idmapped-overlayfs-mount floor). Were
+# that ever not true on some future pin, the alternative is neutralising the
+# image's own sandboxing directives instead (a systemd drop-in turning off
+# PrivateTmp/ProtectSystem/... for its units, documented as "the pod is the
+# sandbox"), with no capability added at all - not needed here.
 { lib }:
 
 rec {
@@ -157,11 +178,11 @@ rec {
         # systemd can't bind-mount a transient one, and dbus-broker needs one.
         environment.etc.machine-id.text = "0123456789abcdef0123456789abcdef\n";
         # The journal on the pod's console (tty: true), for kubectl logs.
-        services.journald.extraConfig = ''
-          ForwardToConsole=yes
-          TTYPath=/dev/console
-          MaxLevelConsole=info
-        '';
+        services.journald.settings.Journal = {
+          ForwardToConsole = "yes";
+          TTYPath = "/dev/console";
+          MaxLevelConsole = "info";
+        };
       };
     };
 

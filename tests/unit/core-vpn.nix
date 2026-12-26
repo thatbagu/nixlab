@@ -70,7 +70,7 @@ let
   };
   vpnLab = lib.recursiveUpdate variants.no-kubernetes-multi {
     overrides = {
-      pihole.enable = false;
+      dns.enable = false;
       vpn.groups.media.allowedNetworks = [ "192.168.1.20/32" ];
       wireguardUsers = {
         carol = user "10.0.100.4" "friends";

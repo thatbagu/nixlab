@@ -1,5 +1,5 @@
 # The platform's web UIs on routes, no port-forward needed (vars.nix
-# gitops.ui, longhorn.ui, monitoring.prometheus.ui and
+# gitops.ui, storage.longhorn.ui, monitoring.prometheus.ui and
 # monitoring.alertmanager.ui): https://argocd.<domain>,
 # https://longhorn.<domain>, https://prometheus.<domain> and
 # https://alertmanager.<domain>. Who reaches each one (its level, its VPN

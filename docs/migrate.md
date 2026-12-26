@@ -17,8 +17,8 @@ until the end, so you can go back.
 ## 1. Describe the new machines
 
 In `vars.nix`, change `nodes` to the new machines (their disks, addresses,
-`system` for ARM). Keep the same `domain`, IPs (`metallbPool`, `piholeIp`,
-`wireguardIp`, `nginxIp`) and secrets: clients, DNS records and VPN configs
+`system` for ARM). Keep the same `domain`, IPs (`metallbPool`, `dns.address`,
+`vpn.address`, `gateway.address`) and secrets: clients, DNS records and VPN configs
 keep working. Commit, but **don't push yet**: the old [nodes](./glossary.md#node) upgrade from `main`
 every night.
 

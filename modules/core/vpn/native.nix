@@ -1,7 +1,7 @@
-# The VPN without Kubernetes: wg0 on vpn.node (modules/nixos/native/vpn),
+# The VPN without Kubernetes: wg0 on vpn.node (modules/core/vpn/wireguard),
 # from a sops template (the keys never reach the Nix store); its PostUp puts
 # the per-peer rules in their chain, in the node's FORWARD. The
-# VPN-only sites are the gateway's Caddy's (modules/nixos/native/gateway),
+# VPN-only sites are the gateway's Caddy's (modules/core/gateway/caddy),
 # on the same node (vars/derived.nix exposure.errors), at the VPN server's
 # address, proxying to the apps' nodes.
 { lib }:

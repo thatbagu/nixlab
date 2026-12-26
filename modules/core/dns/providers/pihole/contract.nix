@@ -10,12 +10,20 @@
 #               nixlab-dns-records removes them (recordsCleanup). Its web UI
 #               at its own names (selfNames); its volume backed up per app
 #               (backupClaim).
-#   native      Pi-hole FTL on pihole.node (native.nix),
+#   native      Pi-hole FTL on dns.node (native.nix),
 #               every name as a static record.
 { lib }:
 
 {
   title = "Pi-hole";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix): a card like a catalog app's, kind =
+  # "core", with dns.provider's alternatives derived from `providers`
+  # (modules/core/dns/default.nix) instead of listed here.
+  description = "Network-wide DNS and ad blocking with a web UI and query log; the lab's default DNS server.";
+  homepage = "https://pi-hole.net/";
+  # homarr-labs/dashboard-icons' svg/pi-hole.svg (pins/default.nix icons).
+  icon = "pi-hole";
   # The apps whose Helm values overrides.<app> changes (modules/k8s/
   # overrides.nix): refused with another provider.
   overrides = [ "pihole" ];
@@ -47,7 +55,7 @@
       "pihole.${derived.domain}"
     ];
     # ExternalDNS' Pi-hole provider: its web service inside the cluster (on
-    # one machine, piholeIp's port 80 is the gateway's), its admin password
+    # one machine, dns.address's port 80 is the gateway's), its admin password
     # (Pi-hole's v6 API is the only one since external-dns 0.22, which
     # removed --pihole-api-version: passing it stops it from starting).
     externalDns = derived: net: {

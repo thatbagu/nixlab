@@ -2,7 +2,70 @@
      Regenerate: nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md -->
 # App Catalog
 
-Popular self-hosted apps, each turned on with one line in `vars.nix`:
+Popular self-hosted apps, each turned on with one line in `vars.nix`. Pi-hole and the other ad-blocking DNS servers aren't here: every lab runs one as part of the core ([DNS provider](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)).
+
+## Built In
+
+Every lab runs these already: a swappable provider of a core service (its own setting, and the alternatives), or a fixed platform service, turned on by its own switch. See [Choosing the Core](./choices.md) for the trade-offs.
+
+
+### DNS
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [AdGuard Home](https://adguard.com/en/adguard-home/overview.html) | Network-wide DNS and ad blocking with a web UI and query log, declarative (every setting from the render). | dns.provider = "adguard"; Alternatives: Blocky, Pi-hole, Technitium DNS Server. |
+| [Blocky](https://0xerr0r.github.io/blocky/) | A lightweight, stateless DNS proxy that blocks ads; no UI, no volume, every name from the render. | dns.provider = "blocky"; Alternatives: AdGuard Home, Pi-hole, Technitium DNS Server. |
+| [Pi-hole](https://pi-hole.net/) | Network-wide DNS and ad blocking with a web UI and query log; the lab's default DNS server. | dns.provider = "pihole"; Alternatives: AdGuard Home, Blocky, Technitium DNS Server. |
+| [Technitium DNS Server](https://technitium.com/dns/) | A DNS server with a web UI and query log, configured entirely through its own HTTP API. | dns.provider = "technitium"; Alternatives: AdGuard Home, Blocky, Pi-hole. |
+
+### Gateway
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Cilium](https://cilium.io/) | Serves the Kubernetes Gateway API with its own eBPF-based gateway instead of Traefik. | gateway.implementation = "cilium"; Alternatives: Traefik. |
+| [Traefik](https://traefik.io/traefik/) | Serves the Kubernetes Gateway API: HTTPRoutes, certificates and the lan allow-list, as a middleware. | gateway.implementation = "traefik"; Alternatives: Cilium. |
+
+### GitOps
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Argo CD](https://argo-cd.readthedocs.io/) | Deploys everything from Git with a web UI: sync status, diffs, and a manual or automatic apply. | gitops.engine = "argocd"; Alternatives: Flux. |
+| [Flux](https://fluxcd.io/) | Deploys everything from Git, lighter than Argo CD, with no web UI of its own. | gitops.engine = "flux"; Alternatives: Argo CD. |
+
+### Network
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Cilium](https://cilium.io/) | eBPF pod network: replaces kube-proxy, enforces network policy, and gives services their own addresses. | network.stack = "cilium"; Alternatives: flannel + MetalLB. |
+| [flannel + MetalLB](https://github.com/flannel-io/flannel) | k3s' built-in pod network (VXLAN), with MetalLB giving services fixed LAN addresses. | network.stack = "flannel"; Alternatives: Cilium. |
+
+### Platform
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Per-app backups](https://volsync.readthedocs.io/) | Each app's own volumes, with restic, to S3: what carries data between runtimes. | Turned on with `backups.apps.enable`. |
+| [Volume backups](https://rclone.org/) | Longhorn's volume backups, to S3 or NFS, nightly. | Turned on with `backups.enable`. |
+| [Internal CA](https://cert-manager.io/docs/configuration/selfsigned/) | Downloads the internal CA's certificate, when it's in use. | Turned on with `certManager.caPage.enable`. Only without cloudflare.enable. |
+| [cert-manager](https://cert-manager.io/) | Certificates for every route: Let's Encrypt (DNS-01), or the internal CA. | Turned on with `certManager.enable`. |
+| [Dynamic DNS](https://www.cloudflare.com/) | Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint. | Turned on with `cloudflare.ddns.enable`. Needs cloudflare.enable too. |
+| [Edge proxy](https://www.haproxy.org/) | The edge proxy: SNI routing in front of the gateway, by raw TCP. | Turned on with `edge.enable`. |
+| [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) | Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway. | Turned on with `dns.enable`. Records go to Pi-hole with dns.provider = "pihole", and to Cloudflare with cloudflare.enable. |
+| [Longhorn](https://longhorn.io/) | Replicated storage for every volume: a node dies, the volume is still there. | Turned on with `storage.enable`. |
+| [MetalLB](https://metallb.io/) | Gives services (the gateway, Pi-hole, the VPN) a fixed LAN address, announced by L2. | Turned on with `metallb.enable`. |
+| [Monitoring](https://grafana.com/) | Prometheus and Alertmanager on Kubernetes: the light flavor, or full (with Grafana). | Turned on with `monitoring.enable`. |
+| [VPN](https://www.wireguard.com/) | WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex. | Turned on with `vpn.enable`. |
+
+### Single sign-on
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Authelia](https://www.authelia.com/) | Your own password and a second factor (TOTP or passkeys) for single sign-on, on Kubernetes or natively. | sso.provider = "authelia"; Alternatives: Dex. |
+| [Dex](https://dexidp.io/) | Zero-click single sign-on over the VPN: vouches for a connected VPN user by address, no password of its own. | sso.provider = "dex"; Alternatives: Authelia. |
+
+
+## Catalog Apps
+
+Each is turned on like this:
 
 ```nix
 apps.jellyfin.enable = true;
@@ -18,6 +81,8 @@ An app with a Kubernetes side of its own (`chart` or `image` in the Runs column)
 `apps.<name>.runtime` picks the other one for an app (e.g. a native Jellyfin on the node with the GPU, in a Kubernetes lab). An app that runs only natively runs natively next to k3s by itself (no failover: `nixlab status` notes it); one that runs only on Kubernetes needs `kubernetes.enable`.
 
 Every app here is tested: it comes up, answers over HTTPS through the gateway, and again after a restart (`vm-catalog-*`).
+
+The Tier column is each app's `meta.tier`: **popular** (full runtime switching - native and Kubernetes, carrying its data, both checked) or **standard** (one recommended form, no switching required). See [Writing a Catalog Entry](./catalog-entries.md#catalog-tiers) for what each requires and how a standard entry is promoted.
 
 | Setting | What it does |
 |---|---|
@@ -71,47 +136,49 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 ## Development
 
-| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
-|---|---|---|---|---|---|
-| <a id="app-forgejo"></a>[Forgejo](./apps/forgejo.md) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (chart) | lan | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`. |
+| App | What it is | Runs | Reached by | Tier | SSO | nixlab's settings for it |
+|---|---|---|---|---|---|---|
+| <a id="app-forgejo"></a>[Forgejo](./apps/forgejo.md) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (chart) | lan | popular | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`. |
 
 ## Files
 
-| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
-|---|---|---|---|---|---|
-| <a id="app-nextcloud"></a>[Nextcloud](./apps/nextcloud.md) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes.<br>`kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). A runtime switch between the native side and the chart carries its data: its files converted between the two layouts, its database as a dump (docs/nextcloud.md). Changing this setting while Nextcloud runs on Kubernetes isn't a runtime switch: go through native. |
+| App | What it is | Runs | Reached by | Tier | SSO | nixlab's settings for it |
+|---|---|---|---|---|---|---|
+| <a id="app-nextcloud"></a>[Nextcloud](./apps/nextcloud.md) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | popular | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes.<br>`kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). A runtime switch between the native side and the chart carries its data: its files converted between the two layouts, its database as a dump (docs/nextcloud.md). Changing this setting while Nextcloud runs on Kubernetes isn't a runtime switch: go through native. |
 
 ## Home Automation
 
-| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
-|---|---|---|---|---|---|
-| <a id="app-home-assistant"></a>[Home Assistant](./apps/home-assistant.md) | Your smart home's dashboard and automations. Finish its own setup (the "owner" account, your home's location) from its web page on first visit: nixlab only runs it. | native, kubernetes (image) | lan |  |  |
+| App | What it is | Runs | Reached by | Tier | SSO | nixlab's settings for it |
+|---|---|---|---|---|---|---|
+| <a id="app-home-assistant"></a>[Home Assistant](./apps/home-assistant.md) | Your smart home's dashboard and automations. Finish its own setup (the "owner" account, your home's location) from its web page on first visit: nixlab only runs it. | native, kubernetes (image) | lan | popular |  |  |
 
 ## Media
 
-| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
-|---|---|---|---|---|---|
-| <a id="app-immich"></a>[Immich](./apps/immich.md) | Back up and browse your photos and videos, with face recognition and search. The account "nixlab" (email admin@immich.local) is made at its first start: its password is `nixlab secrets get immich_admin_account_password`. | native, kubernetes (NixOS image) | lan | yes | `kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official immich-app/immich-charts chart, opt-in: its database can't be carried to or from native yet, docs/catalog-entries.md). Changing this setting while Immich runs on Kubernetes isn't a runtime switch: go through native.<br>`librarySize` (string, default `"100Gi"`): The size of its library (photos and videos) on Kubernetes. |
-| <a id="app-jellyfin"></a>[Jellyfin](./apps/jellyfin.md) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
+| App | What it is | Runs | Reached by | Tier | SSO | nixlab's settings for it |
+|---|---|---|---|---|---|---|
+| <a id="app-audiobookshelf"></a>[Audiobookshelf](./apps/audiobookshelf.md) | Your audiobook and podcast server. Its account "root" is made at its first start: its password is `nixlab secrets get audiobookshelf_admin_account_password`. | native, kubernetes (image) | lan | popular | yes |  |
+| <a id="app-immich"></a>[Immich](./apps/immich.md) | Back up and browse your photos and videos, with face recognition and search. The account "nixlab" (email admin@immich.local) is made at its first start: its password is `nixlab secrets get immich_admin_account_password`. | native, kubernetes (NixOS image) | lan | popular | yes | `kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official immich-app/immich-charts chart, opt-in: its database can't be carried to or from native yet, docs/catalog-entries.md). Changing this setting while Immich runs on Kubernetes isn't a runtime switch: go through native.<br>`librarySize` (string, default `"100Gi"`): The size of its library (photos and videos) on Kubernetes. |
+| <a id="app-jellyfin"></a>[Jellyfin](./apps/jellyfin.md) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan | popular |  |  |
+| <a id="app-navidrome"></a>[Navidrome](./apps/navidrome.md) | Stream your music library, with the Subsonic API: any Subsonic-compatible app plays it. Make your own account from its own UI on first visit: its first account is its admin. | native, kubernetes (image) | lan | popular |  |  |
 
 ## Monitoring
 
-| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
-|---|---|---|---|---|---|
-| <a id="app-uptime-kuma"></a>[Uptime Kuma](./apps/uptime-kuma.md) | Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
+| App | What it is | Runs | Reached by | Tier | SSO | nixlab's settings for it |
+|---|---|---|---|---|---|---|
+| <a id="app-uptime-kuma"></a>[Uptime Kuma](./apps/uptime-kuma.md) | Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan | popular |  |  |
 
 ## Privacy
 
-| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
-|---|---|---|---|---|---|
-| <a id="app-signal-proxy"></a>[Signal Proxy](./apps/signal-proxy.md) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public |  |  |
-| <a id="app-telegram-proxy"></a>[Telegram Proxy](./apps/telegram-proxy.md) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public |  |  |
+| App | What it is | Runs | Reached by | Tier | SSO | nixlab's settings for it |
+|---|---|---|---|---|---|---|
+| <a id="app-signal-proxy"></a>[Signal Proxy](./apps/signal-proxy.md) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public | standard |  |  |
+| <a id="app-telegram-proxy"></a>[Telegram Proxy](./apps/telegram-proxy.md) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public | standard |  |  |
 
 ## Security
 
-| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
-|---|---|---|---|---|---|
-| <a id="app-vaultwarden"></a>[Vaultwarden](./apps/vaultwarden.md) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |
+| App | What it is | Runs | Reached by | Tier | SSO | nixlab's settings for it |
+|---|---|---|---|---|---|---|
+| <a id="app-vaultwarden"></a>[Vaultwarden](./apps/vaultwarden.md) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | popular | yes |  |
 
 
 Each app has its own page, linked from the table above: how to turn it on, getting started, its own settings, the settings every app has (with its own values) and its data.
@@ -122,13 +189,15 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 
 | App | Volume | Natively | On Kubernetes | Overrides | Moves |
 |---|---|---|---|---|---|
+| audiobookshelf | `data` (5Gi) | `/var/lib/audiobookshelf` | `/data` |  | yes |
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
-| home-assistant | `var-lib-hass` (5Gi) | `/var/lib/hass` | `/config` |  | yes |
-| immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` | `/var/cache/immich` | claims: `var-lib-immich` → `immich.persistence.library.existingClaim` | yes |
-|  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/data` |  |  |
+| home-assistant | `var-lib-hass` (5Gi) | `/var/lib/hass` | `/config` | `var-lib-hass` owned by `0:0` on Kubernetes | yes |
+| immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` | `/var/cache/immich` | claims: `var-lib-immich` → `immich.persistence.library.existingClaim`; `var-lib-immich` owned by `10000:10000` on Kubernetes | yes |
+|  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/var/lib/immich` |  |  |
 |  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
+| navidrome | `data` (1Gi) | `/var/lib/navidrome` | `/data` |  | yes |
 | nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` | claims: `var-lib-nextcloud` → `persistence.existingClaim`; `var-lib-nextcloud` owned by `nextcloud:nextcloud` natively; `var-lib-nextcloud` leaves out `config/override.config.php`; converted (`var-lib-nextcloud`) | yes |
 |  | `var-lib-nextcloud-dumps` (10Gi) | `/var/lib/nextcloud-dumps` | `/var/lib/nextcloud-dumps` |  |  |
 |  | `var-lib-postgresql` (10Gi, not backed up) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |

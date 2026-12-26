@@ -19,9 +19,9 @@ MetalLB provides LoadBalancer-type Services on bare metal by assigning IPs from 
 The pool is configured by the `metallb-config` app (an `IPAddressPool` + `L2Advertisement` pair), which syncs in wave 1 after MetalLB itself is healthy. MetalLB runs in L2 mode only; its FRR (BGP) sidecar is disabled.
 
 Services that get a static IP from the pool:
-- Pi-hole: `vars.piholeIp`
-- WireGuard: `vars.wireguardIp`
-- the gateway (Traefik): `vars.nginxIp`
+- Pi-hole: `vars.dns.address`
+- WireGuard: `vars.vpn.address`
+- the gateway (Traefik): `vars.gateway.address`
 
 ---
 
@@ -49,7 +49,7 @@ Argo CD never syncs the `longhorn` app on its own (with Flux, its Kustomization 
 
 ### Longhorn upgrades
 
-Longhorn upgrades go one minor version at a time (1.12 to 1.13, never 1.12 to 1.14), can't be undone, and shouldn't start while volumes are degraded or rebuilding. So a new Longhorn render (Renovate's chart bump, changed settings) isn't applied the moment it's pushed: with `longhorn.autoUpdate` (on by default), the primary master looks every 10 minutes (`nixlab-longhorn-update.timer`) and applies it only when:
+Longhorn upgrades go one minor version at a time (1.12 to 1.13, never 1.12 to 1.14), can't be undone, and shouldn't start while volumes are degraded or rebuilding. So a new Longhorn render (Renovate's chart bump, changed settings) isn't applied the moment it's pushed: with `storage.longhorn.autoUpdate` (on by default), the primary master looks every 10 minutes (`nixlab-longhorn-update.timer`) and applies it only when:
 
 - it's a patch release, the same version, or **exactly one minor version** up from the version running (Longhorn's own record of it); never a major version change or a downgrade;
 - **every volume is healthy** (or detached), and no replica is rebuilding and no engine upgrade is running.
@@ -65,11 +65,11 @@ Otherwise it holds, and says why: `cat /var/lib/nixlab-longhorn-update/status` o
 
 It applies the render in git, at the revision the root `apps` object was synced to (the one it read the version from): with Argo CD a sync of the Application, as you'd press Sync; with Flux, the Kustomization resumed for one reconcile, then suspended again. It waits for the result: a failed sync raises `LonghornUpdateFailed` and isn't retried for the same render (sync it by hand once fixed, or push a new one).
 
-With `longhorn.autoUpdate = false`, nothing applies Longhorn changes but you: the app shows OutOfSync until you press **Sync** in Argo CD (with Flux: `flux resume kustomization longhorn`, then `flux suspend kustomization longhorn`). The same rules hold: one minor version at a time, with healthy volumes.
+With `storage.longhorn.autoUpdate = false`, nothing applies Longhorn changes but you: the app shows OutOfSync until you press **Sync** in Argo CD (with Flux: `flux resume kustomization longhorn`, then `flux suspend kustomization longhorn`). The same rules hold: one minor version at a time, with healthy volumes.
 
 ```nix
 # vars.nix
-longhorn.autoUpdate = false;
+storage.longhorn.autoUpdate = false;
 ```
 
 On a fresh cluster, the master's bootstrap syncs Longhorn the first time itself, and checks it worked (synced, its objects there; with Flux, its manager running), retrying until it did.
@@ -80,7 +80,7 @@ On a fresh cluster, the master's bootstrap syncs Longhorn the first time itself,
 
 **Namespace:** `gateway-system`  
 **Chart:** `traefik/traefik`  
-**IP:** `vars.nginxIp`
+**IP:** `vars.gateway.address`
 
 All HTTP/S traffic for apps comes in through one [Gateway API](https://gateway-api.sigs.k8s.io/) `Gateway` (`gateway-system/nixlab`), implemented by Traefik. Apps attach `HTTPRoute`s to it (`nixlab.webApp` does this for you).
 
@@ -89,11 +89,11 @@ All HTTP/S traffic for apps comes in through one [Gateway API](https://gateway-a
 - **TLS passthrough**: hosts in `nixlab.gateway.passthroughHosts` get a TLS listener that hands the encrypted stream to a `TLSRoute`'s backend untouched (the Signal proxy presents its own certificate).
 - **Plain Ingress objects** (class `traefik`, the default) keep working, for apps that haven't moved to routes; nginx-specific annotations don't apply.
 
-The Service gets `vars.nginxIp` (from MetalLB, or k3s' or Cilium's load balancer without it) with `externalTrafficPolicy: Local`, which keeps the client's source address. Traefik trusts forwarded headers from nobody, so clients can't spoof their address with `X-Forwarded-For`. external-dns publishes routes' hostnames, pointing at `vars.nginxIp` (the Gateway reports it as its address).
+The Service gets `vars.gateway.address` (from MetalLB, or k3s' or Cilium's load balancer without it) with `externalTrafficPolicy: Local`, which keeps the client's source address. Traefik trusts forwarded headers from nobody, so clients can't spoof their address with `X-Forwarded-For`. external-dns publishes routes' hostnames, pointing at `vars.gateway.address` (the Gateway reports it as its address).
 
 Apps with `exposure = "vpn"` (Vaultwarden and Nextcloud from the catalog, by default) have no route: the VPN's Caddy serves them (see WireGuard below).
 
-Cilium's own gateway (`ingress.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, and the two can be switched on a running cluster (VM-tested both ways). It doesn't take the edge proxy's PROXY protocol or per-app login (`auth = true`).
+Cilium's own gateway (`gateway.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, and the two can be switched on a running cluster (VM-tested both ways). It doesn't take the edge proxy's PROXY protocol or per-app login (`auth = true`).
 
 Whichever gateway runs, its app installs the Gateway API itself: upstream's `standard-install.yaml` for the release nixlab pins (`releases.gateway-api` in `pins/default.nix`), as is: the standard channel's CRDs and the release's ValidatingAdmissionPolicy `safe-upgrades.gateway.networking.k8s.io`, which refuses Gateway API CRDs older than that release, or experimental-channel CRDs over the standard ones. To install the experimental channel yourself, remove the policy and its binding first, and turn off the gateway app's self-heal, or the sync puts them back.
 
@@ -108,7 +108,7 @@ Each one has a route of its own, no `kubectl port-forward` needed:
 | UI | Address | Default | Setting |
 |---|---|---|---|
 | Argo CD | `https://argocd.<domain>` | `lan` (its own login) | `gitops.ui` |
-| Longhorn | `https://longhorn.<domain>` | behind the login, or VPN admins | `longhorn.ui` |
+| Longhorn | `https://longhorn.<domain>` | behind the login, or VPN admins | `storage.longhorn.ui` |
 | Prometheus | `https://prometheus.<domain>` | behind the login, or VPN admins | `monitoring.prometheus.ui` |
 | Alertmanager | `https://alertmanager.<domain>` | behind the login, or VPN admins | `monitoring.alertmanager.ui` |
 | Grafana (full flavor) | `https://grafana.<domain>` | `lan` (its own login) | - |
@@ -126,7 +126,7 @@ Each setting takes `enable`, `exposure` and `vpnGroups` (and `login`, for the th
 
 ```nix
 # vars.nix
-longhorn.ui.exposure = "lan";            # your LAN and the VPN, no login (your choice)
+storage.longhorn.ui.exposure = "lan";    # your LAN and the VPN, no login (your choice)
 monitoring.alertmanager.ui.vpnGroups = [ "admin" "family" ];
 gitops.ui.enable = false;                # no route for Argo CD
 ```
@@ -138,7 +138,7 @@ gitops.ui.enable = false;                # no route for Argo CD
 *Optional: `edge.enable`, or `apps.telegram-proxy.enable`.*
 
 **Namespace:** `gateway-system`  
-**IP:** `vars.nginxIp`
+**IP:** `vars.gateway.address`
 
 HAProxy in TCP mode in front of the gateway, so one address and port 443 serve several things. Port 80 goes to the gateway. On 443 it reads the TLS server name: your domains (`domain`, `edge.domains`, and their subdomains) go to the gateway with the PROXY protocol, which carries the client's real address; VPN-only names (`auth.<domain>`, apps with `exposure = "vpn"`) are refused before TLS even starts; everything else goes to the Telegram proxy when it's on (its fake TLS names another site), otherwise to the gateway. Each `edge.tcp` port is forwarded as raw TCP, e.g. SSH to an app. The pod restarts when its configuration changes. See [Configuration: edge](./configuration.md#edge).
 
@@ -149,20 +149,20 @@ HAProxy in TCP mode in front of the gateway, so one address and port 443 serve s
 **Namespace:** `pihole-system`  
 **Chart:** `mojo2600/pihole`  
 **Version:** configured in `modules/vars/derived.nix` (`versions.pihole`)  
-**IP:** `vars.piholeIp` (shared by DNS and web UI)
+**IP:** `vars.dns.address` (shared by DNS and web UI)
 
 Pi-hole provides LAN-wide DNS filtering and ad blocking. Both the DNS service (UDP/TCP 53) and the web UI share the same LoadBalancer IP (MetalLB's `metallb.universe.tf/allow-shared-ip`, or Cilium's `lbipam.cilium.io/sharing-key`). With `profile = "single"`, the web UI is only reached through the gateway (its port 80 would collide with the gateway's).
 
 Upstream DNS: `vars.upstreamDns` (typically your router).
 
 Custom DNS entries are injected at deploy time:
-- `pihole.home` → `vars.piholeIp` (local admin UI access)
+- `pihole.home` → `vars.dns.address` (local admin UI access)
 - each app with `exposure = "vpn"` → the VPN server address (`.1` of `vpn.subnet`, default `10.0.100.1`): the VPN proxy (Caddy).
 - with [SSO](./sso.md), `auth.<vars.domain>` → the same VPN server address.
 
 The gateway also serves the web UI at `http://pihole.home` and `http://pihole.test` (plain HTTP: LAN names have no public certificate).
 
-The admin UI and API require the password from SOPS (`pihole_password`); Pi-hole never runs without one, because anyone who can reach it could rewrite DNS for your whole network. It is LAN-only: there is no public Ingress. Open `http://pihole.home/admin` from your LAN (with your device using `vars.piholeIp` for DNS).
+The admin UI and API require the password from SOPS (`pihole_password`); Pi-hole never runs without one, because anyone who can reach it could rewrite DNS for your whole network. It is LAN-only: there is no public Ingress. Open `http://pihole.home/admin` from your LAN (with your device using `vars.dns.address` for DNS).
 
 ---
 
@@ -233,7 +233,7 @@ The Cloudflare credentials are the same ones used by cert-manager.
 
 **Namespace:** `wireguard-system`  
 **Image:** `lscr.io/linuxserver/wireguard`, pinned to a tag and digest  
-**IP:** `vars.wireguardIp`
+**IP:** `vars.vpn.address`
 
 The WireGuard pod runs two containers (three with [SSO](./sso.md): Dex, the OIDC provider, next to Caddy):
 

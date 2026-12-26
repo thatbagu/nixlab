@@ -397,7 +397,13 @@ let
         name = "restore";
         usage = "nixlab restore [--as-of <time>] [--db] <app> | --db <namespace>/<db> | --storage-class <class> <app|namespace/claim> | --all --as-of <time>";
         about = "Restore an app from its backups";
-        details = "Its current data is replaced; it's stopped meanwhile and started again. --as-of: the last backup before then (e.g. 2026-12-01T03:00:00Z). --db: back to its database dump (apps that keep one, e.g. Nextcloud, with the app's own repair after it; or a nixlab.database: --db <namespace>/<name>). --storage-class: move an app's volumes to another storage class (after longhorn.enable changed; the VolumeStorageClassChanged alert says which), as they are now. --all --as-of: every app, after a new cluster. Asks first; --yes doesn't.";
+        details = "Its current data is replaced; it's stopped meanwhile and started again. --as-of: the last backup before then (e.g. 2026-12-01T03:00:00Z). --db: back to its database dump (apps that keep one, e.g. Nextcloud, with the app's own repair after it; or a nixlab.database: --db <namespace>/<name>). --storage-class: move an app's volumes to another storage class (after storage.enable changed; the VolumeStorageClassChanged alert says which), as they are now. --all --as-of: every app, after a new cluster. Asks first; --yes doesn't.";
+      }
+      {
+        name = "import";
+        usage = "nixlab import data <app> <source> [--image <name>] [--db-dump <file>] [--restic-repo <repo>] [--restic-snapshot <id>] [--apply] [--force]";
+        about = "Bring an app's existing data in";
+        details = "source: a folder (local, or user@host:/path over SSH), a Docker named volume (docker:<volume>[@host]), an archive (.tar, .tar.gz, .tar.zst, .zip; local or over SSH) or restic (with --restic-repo and --restic-snapshot). --image: which of the app's recognized images it's laid out like (default: its own pinned image, or, with more than one, whichever one's paths are the only ones found there). --db-dump: its database's dump, for an app whose database is a server (see its catalog page for the exact format). Natively: stopped, each volume replaced and given back its owner, then started. On Kubernetes: scaled to 0, each volume's claim filled through a short-lived helper pod, then scaled back up. Dry run by default (prints each volume's source, target, size and owner, and the database and after steps); --apply does it. --force: past a warned major version downgrade.";
       }
       {
         name = "logs";
@@ -528,6 +534,7 @@ else
       ca = import ./secrets/ca.nix args;
       backup = import ./data/backup.nix args;
       restore = import ./data/restore.nix args;
+      import = import ./data/import.nix args;
       upgrade = import ./ops/upgrade.nix args;
       routes = import ./ops/routes.nix args;
       doctor = import ./ops/doctor.nix (

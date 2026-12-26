@@ -146,9 +146,9 @@
         && route.spec.hostnames == [ "lb.yourdomain.example.com" ]
       ) "routed at its host to the chart's Service")
       (is (lib.elem "lb.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.hosts) "the gateway gets a listener (and certificate) for it")
-      (is (lib.any (
-        v: v.namespace == "lb" && v.claim == "data"
-      ) lab.nixidyEnv.config.nixlab.backupVolumes) "its volume is backed up")
+      (is (lib.any (v: v.namespace == "lb" && v.claim == "data") (
+        lib.attrValues lab.nixidyEnv.config.nixlab.backupVolumes
+      )) "its volume is backed up")
     ];
 
   # nixlab.database: Postgres with a generated password, backed up.
@@ -187,7 +187,7 @@
           }
         );
       withBackups = backedUp { };
-      localBackups = backedUp { longhorn.enable = false; };
+      localBackups = backedUp { storage.enable = false; };
       dumpApp = withBackups.nixidyEnv.config.applications.myapp-db-dump;
       dumpJob = lib.findFirst (o: o.kind == "CronJob") null dumpApp.objects;
       sources =
@@ -227,7 +227,9 @@
       )
       (is (
         !(lab.nixidyEnv.config.applications ? myapp-db-dump)
-        && lab.nixidyEnv.config.nixlab.backupVolumes == [ ]
+        # The platform's own volumes are always declared; this app's aren't.
+        && !(lib.any (lib.hasPrefix "myapp/") (lib.attrNames lab.nixidyEnv.config.nixlab.backupVolumes))
+        && lab.nixidyEnv.config.nixlab.backupVolumesResolved == [ ]
       ) "without backups: no dumps")
       (is (
         dumpJob.metadata.namespace == "myapp"

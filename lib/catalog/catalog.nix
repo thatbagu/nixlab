@@ -32,6 +32,7 @@
 
 let
   todo = import ./todo.nix { inherit lib; };
+  importLib = import ./import.nix { inherit lib; };
 in
 rec {
   inherit (oci) repository;
@@ -111,7 +112,15 @@ rec {
 
   # nixlab's entries (catalog/), then yours over them.
   nixlab = load ../../catalog;
-  loaded = nixlab // load extraCatalog;
+  # Yours (extraCatalog): meta.tier defaults to "standard" when you don't
+  # give one (nixlab's own entries always say it themselves: metaErrors
+  # requires it). Promoting one is a maintainer's call (docs/catalog-
+  # entries.md, "Catalog tiers"), not something `extraCatalog` opts into by
+  # itself.
+  ours = lib.mapAttrs (
+    _: e: e // { value = lib.recursiveUpdate { meta.tier = "standard"; } e.value; }
+  ) (load extraCatalog);
+  loaded = nixlab // ours;
   withDocs =
     n: e:
     lib.recursiveUpdate e {
@@ -826,9 +835,9 @@ rec {
         (throw "catalog entry ${name}: version.package: nixpkgs has no ${v.package}")
         pkgs;
 
-  # What's wrong with an entry's meta.title and meta.icon (every entry,
-  # whether any app of it is enabled or not: the catalog-site output and the
-  # website's Apps page build from every one of them).
+  # What's wrong with an entry's meta.title, meta.icon and meta.tier (every
+  # entry, whether any app of it is enabled or not: the catalog-site output
+  # and the website's Apps page build from every one of them).
   metaErrors =
     name:
     let
@@ -843,7 +852,61 @@ rec {
     ) "${where}.icon is a string (its name in pins/default.nix icons.names), or left out"
     ++
       lib.optional (m ? icon && builtins.isString m.icon && !(icons ? ${m.icon}))
-        "${where}.icon: pins/default.nix icons.names has no \"${m.icon}\" (svg/${m.icon}.svg in homarr-labs/dashboard-icons): add it, then run `nix run .#fix`";
+        "${where}.icon: pins/default.nix icons.names has no \"${m.icon}\" (svg/${m.icon}.svg in homarr-labs/dashboard-icons): add it, then run `nix run .#fix`"
+    ++ tierErrors name;
+
+  # Every catalog tier, and what's wrong with an entry's meta.tier: required
+  # (extraCatalog entries default to "standard" already, in `load` above),
+  # one of `tiers`, and (tier = "popular" only) its requirements, derived
+  # from the entry's own data, never a list of app names (docs/catalog-
+  # entries.md, "Catalog tiers"):
+  #   popular   full runtime switching: a NixOS form (native) and a real
+  #             Kubernetes side of its own (kubernetes: a chart or image,
+  #             not only a NixOS image fallback), parity (the defaults they
+  #             share), and its data carried between them by default
+  #             (handover: dataAndSwitching's movable).
+  #   standard  one recommended form: no extra requirement beyond every
+  #             entry's own (native+volumes, or a Kubernetes-only module,
+  #             checked elsewhere) - having both sides already is fine, it
+  #             just isn't required, and promoting it is a maintainer's
+  #             call (demand), not automatic.
+  # Both tiers: its own generated page and the generic catalog VM test
+  # (every entry already gets both), and its import section (importOf,
+  # importErrors below).
+  tiers = [
+    "popular"
+    "standard"
+  ];
+  tierErrors =
+    name:
+    let
+      e = entries.${name};
+      m = e.meta or { };
+      where = "catalog entry ${name}: meta.tier";
+      hasBothSides = e ? native && e ? kubernetes;
+      switching =
+        dataAndSwitching.${name} or {
+          movable = true;
+          reason = null;
+        };
+    in
+    if !(m ? tier) then
+      [ "${where} is required: \"popular\" or \"standard\" (docs/catalog-entries.md, \"Catalog tiers\")" ]
+    else if !lib.elem m.tier tiers then
+      [
+        "${where} is \"popular\" or \"standard\", not ${builtins.toJSON m.tier} (docs/catalog-entries.md, \"Catalog tiers\")"
+      ]
+    else if m.tier != "popular" then
+      [ ]
+    else
+      lib.optional (!hasBothSides)
+        "${where}: \"popular\" needs full runtime switching: both a NixOS form (native) and a real Kubernetes side of its own (kubernetes: a chart or an image, not only a NixOS image fallback)"
+      ++ lib.optional (
+        !(e ? parity)
+      ) "${where}: \"popular\" needs parity (the defaults its two sides share, checked by catalog-parity)"
+      ++
+        lib.optional (hasBothSides && !switching.movable)
+          "${where}: \"popular\" needs its data carried between runtimes by default (handover): ${toString switching.reason}";
 
   # What's wrong with an entry's version.
   versionErrors =
@@ -896,6 +959,48 @@ rec {
           lib.length (lib.filter (s: s.nuget) (lib.attrValues v.sources)) > 1
         ) "${where}.sources: only one of them can have nuget = true (fix runs its package's fetch-deps)"
       );
+
+  # The default app importOf reads for a name: the catalog page's own (no
+  # lab, the default settings), like dataAndSwitching's and volumeErrors'
+  # above, with one difference: kubernetesSide = "chart" (an entry with
+  # that setting of its own, e.g. catalog/nextcloud.nix, catalog/immich.nix
+  # - withSettings filters it out for every other entry) picks its real
+  # Kubernetes side's own image over the default NixOS-image fallback, so
+  # the recognized path mapping is the official image's actual layout,
+  # whichever side a lab's own settings pick.
+  importDefaultApp =
+    name:
+    withSettings name {
+      host = "${name}.example.org";
+      node = null;
+      runtime = "kubernetes";
+      proxies = [ ];
+      kubernetesSide = "chart";
+    };
+
+  # An entry's import contract (docs/catalog-entries-writing.md, "The import
+  # section"): recognition (the images it already pins, then its declared
+  # alternatives, each with its own path mapping), database and after.
+  # Required of every entry, whichever tier (importErrors below); mostly
+  # derived, from its version (versionOf) and its volumes (volumesOf, with
+  # the catalog page's own default settings, like dataAndSwitching's).
+  importOf =
+    name:
+    importLib.importOf {
+      inherit images;
+      entry = entries.${name};
+      version = versionOf name;
+      volumes = volumesOf name (importDefaultApp name);
+    };
+
+  # What's wrong with an entry's own `import` (lib/catalog/import.nix).
+  importErrors =
+    name:
+    importLib.importErrors {
+      inherit name images;
+      entry = entries.${name};
+      version = versionOf name;
+    };
 
   # The image's name and tag, from what decides its contents: the app's
   # settings, its catalog entry, the image's builder and nixpkgs (not the

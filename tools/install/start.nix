@@ -159,7 +159,7 @@ mkTool {
       else
         say "Start it from nixlab's installer:"
         say "  - a USB stick: download the installer from"
-        say "    https://github.com/thatbagu/nixlab/releases/latest (nixlab-installer-x86_64-linux.iso, or aarch64 for ARM),"
+        say "    https://github.com/nixlab-sh/nixlab/releases/latest (nixlab-installer-x86_64-linux.iso, or aarch64 for ARM),"
         say "    write it to a stick (balenaEtcher, or: sudo dd if=<file> of=/dev/<stick> bs=4M), and boot from it"
         say "    (the boot menu key: F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs);"
         say "  - or the network: on a Linux machine here, nixlab netboot."

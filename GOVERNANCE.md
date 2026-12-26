@@ -4,7 +4,7 @@
 
 nixlab has one maintainer, [@thatbagu](https://github.com/thatbagu), who decides what's built, reviews and merges changes, and makes releases. Most of the code is written with AI assistance under the maintainer's direction (see [AI_DISCLOSURE.md](AI_DISCLOSURE.md)).
 
-Proposals and larger changes start as an [issue](https://github.com/thatbagu/nixlab/issues) or a [discussion](https://github.com/thatbagu/nixlab/discussions), so the approach can be agreed before the work is done.
+Proposals and larger changes start as an [issue](https://github.com/nixlab-sh/nixlab/issues) or a [discussion](https://github.com/nixlab-sh/nixlab/discussions), so the approach can be agreed before the work is done.
 
 ## How changes land
 
@@ -16,4 +16,4 @@ Proposals and larger changes start as an [issue](https://github.com/thatbagu/nix
 
 There's no second maintainer yet, which is a risk for anyone depending on nixlab. Because nixlab is a pinned flake input, a lab keeps working on its pinned release whatever happens to the project, and the MIT license lets anyone fork it.
 
-Regular contributors who'd like to help maintain nixlab are welcome to say so in a discussion: becoming a co-maintainer would start with review rights, then merge and release rights.
+nixlab wants more maintainers. The natural first contribution is a [catalog entry](https://nixlab.sh/docs/catalog-entries.html): one app, self-contained, with the scaffold and checks doing most of the work. Regular contributors who'd like to help maintain nixlab are welcome to say so in a discussion: becoming a co-maintainer starts with review rights, then merge and release rights.

@@ -5,7 +5,7 @@
 
 Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like).
 
-[Homepage](https://github.com/louislam/uptime-kuma).
+[Homepage](https://github.com/louislam/uptime-kuma). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.uptime-kuma.enable = true;
@@ -41,3 +41,13 @@ apps.uptime-kuma.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `app-data` | `2Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `docker.io/louislam/uptime-kuma` | `app-data` | `/app/data` |
+
+Its database is a SQLite file in that volume: carried with it, no separate step.

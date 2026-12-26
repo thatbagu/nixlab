@@ -346,7 +346,7 @@ in
         (
           lib.filter (s: builtins.isAttrs (input.${s} or null) && (input.${s}.node or null) != null) [
             "gateway"
-            "pihole"
+            "dns"
             "vpn"
             "monitoring"
           ]

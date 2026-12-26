@@ -24,7 +24,7 @@ let
   # (gateway.node), where Caddy is.
   runsOn = if derived.kube then (lib.head masters).hostname else derived.core.gateway.node;
   here = cfg.enable && masters != [ ] && runsOn == hostname && secretsDir != null;
-  gateway = if derived.kube then derived.ipPools.nginxExternal else "127.0.0.1";
+  gateway = if derived.kube then derived.ipPools.gateway else "127.0.0.1";
   ports = {
     https = 443;
     http = 80;

@@ -84,6 +84,9 @@ in
     # Only your VPN users reach it, through the VPN (apps.vaultwarden.exposure
     # to change it): a password vault isn't for every device on the LAN.
     exposure = "vpn";
+    # Full runtime switching: native + Kubernetes (its image), handover and
+    # parity, both below (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # Single sign-on (sso.enable): "Use single sign-on" on the login page.
     # The vault's master password is still asked for (it encrypts it).
     sso.redirectPaths = [ "/identity/connect/oidc-signin" ];
@@ -221,5 +224,15 @@ in
           else
             "gateway";
       };
+  };
+  # Its data (above) at its default path already has its own
+  # docker.io/vaultwarden/server layout (DATA_FOLDER): no path override
+  # needed. ghcr.io/dani-garcia/vaultwarden is the same project's own image,
+  # published on GitHub Container Registry instead of Docker Hub: the same
+  # layout. Its database (db.sqlite3) is a plain file in that one volume:
+  # carried with it, no load step of its own (import.database = "sqlite").
+  import = {
+    alternatives = [ "ghcr.io/dani-garcia/vaultwarden" ];
+    database = "sqlite";
   };
 }

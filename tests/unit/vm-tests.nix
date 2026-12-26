@@ -2,7 +2,7 @@
 # mkVmTest's startFirst boots its machines and runs its steps before the
 # others start, and the VM tests with the S3 target (tests/vm/s3.nix) have
 # it up and set up before tmaster boots (a native app's takeover at boot
-# writes its handover marker there: half set up, MinIO answers Access
+# writes its handover marker there: half set up, the target answers Access
 # Denied).
 {
   callTest,
@@ -14,10 +14,12 @@
 
 let
   vm = callTest ../vm { };
-  scriptOf = test: test.config.testScript;
+  # testScript is coerced to a function now (nixpkgs' testing/testScript.nix);
+  # the rendered string is testScriptString.
+  scriptOf = test: test.config.testScriptString;
   s3First = ''
     s3.start()
-    s3.wait_for_unit("minio-setup.service", timeout=300)
+    s3.wait_for_unit("s3-setup.service", timeout=300)
     start_all()
   '';
   sample = testLib.mkVmTest {

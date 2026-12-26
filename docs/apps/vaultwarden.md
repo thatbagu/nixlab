@@ -5,7 +5,7 @@
 
 Password manager, compatible with the Bitwarden apps.
 
-[Homepage](https://github.com/dani-garcia/vaultwarden).
+[Homepage](https://github.com/dani-garcia/vaultwarden). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.vaultwarden.enable = true;
@@ -42,3 +42,14 @@ apps.vaultwarden.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `data` | `1Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `docker.io/vaultwarden/server` | `data` | `/data` |
+| `ghcr.io/dani-garcia/vaultwarden` | `data` | `/data` |
+
+Its database is a SQLite file in that volume: carried with it, no separate step.

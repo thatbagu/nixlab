@@ -7,7 +7,7 @@
 #                   (modules/k8s/apps/status-page.nix), an app's monitor at
 #                   its route's Service
 #   native.nix      Gatus on the gateway's node, behind its Caddy
-#                   (modules/nixos/native/gateway), an app's monitor at its
+#                   (modules/core/gateway/caddy), an app's monitor at its
 #                   node and port
 #
 # Every implementation provides (a test checks each does):

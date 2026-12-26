@@ -15,6 +15,7 @@
   chartImagesOf,
   expect,
   is,
+  testLib,
 }:
 
 let
@@ -159,29 +160,31 @@ let
     ];
 in
 {
-  pins = pkgs.runCommand "pins" { } ''
-    found=$(cd ${../..} && grep -rnE '@sha256:[0-9a-f]{64}|"[a-z0-9.-]+\.[a-z]+/[a-z0-9._/-]+:[A-Za-z0-9._-]+' \
-      modules lib catalog tools --include='*.nix' --include='*.sh' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
-    if [ -n "$found" ]; then
-      echo "Pins belong in pins/default.nix (images.<name>, read as nixlab.images.<name>):"
-      echo "$found"
-      exit 1
-    fi
+  pins = testLib.markWholeTree (
+    pkgs.runCommand "pins" { } ''
+      found=$(cd ${../..} && grep -rnE '@sha256:[0-9a-f]{64}|"[a-z0-9.-]+\.[a-z]+/[a-z0-9._/-]+:[A-Za-z0-9._-]+' \
+        modules lib catalog tools --include='*.nix' --include='*.sh' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
+      if [ -n "$found" ]; then
+        echo "Pins belong in pins/default.nix (images.<name>, read as nixlab.images.<name>):"
+        echo "$found"
+        exit 1
+      fi
 
-    # The fetch above already proves pins/lock.json's hash for
-    # releases.gateway-api matches what's downloaded (a stale hash throws
-    # before this runs); here only that the version pinned in
-    # pins/default.nix is the one the file itself claims (a version bumped
-    # without its hash would otherwise pass: a download already in the
-    # store is reused).
-    others=$(grep -E '^ +gateway\.networking\.k8s\.io/bundle-version:' ${gatewayInstall} \
-      | grep -vE ':[[:space:]]+v${lib.escapeRegex gatewayApi.version}$' || true)
-    if [ -n "$others" ] || ! grep -q 'gateway.networking.k8s.io/bundle-version' ${gatewayInstall}; then
-      echo "pins/default.nix's releases.gateway-api (${gatewayApi.version}) doesn't match its standard-install.yaml's bundle version: ${fix}"
-      exit 1
-    fi
-    touch $out
-  '';
+      # The fetch above already proves pins/lock.json's hash for
+      # releases.gateway-api matches what's downloaded (a stale hash throws
+      # before this runs); here only that the version pinned in
+      # pins/default.nix is the one the file itself claims (a version bumped
+      # without its hash would otherwise pass: a download already in the
+      # store is reused).
+      others=$(grep -E '^ +gateway\.networking\.k8s\.io/bundle-version:' ${gatewayInstall} \
+        | grep -vE ':[[:space:]]+v${lib.escapeRegex gatewayApi.version}$' || true)
+      if [ -n "$others" ] || ! grep -q 'gateway.networking.k8s.io/bundle-version' ${gatewayInstall}; then
+        echo "pins/default.nix's releases.gateway-api (${gatewayApi.version}) doesn't match its standard-install.yaml's bundle version: ${fix}"
+        exit 1
+      fi
+      touch $out
+    ''
+  );
 
   # pins/lock.json has what pins/default.nix pins, and nothing else.
   pins-lock = report "pins-lock" "pins/lock.json doesn't follow pins/default.nix (${fix})" (
@@ -363,4 +366,41 @@ in
       (is (!runsByTag "docker.io/longhornio/longhorn-ui:v1.13.0") "runsByTag: not another repository")
       (is (!runsByTag "docker.io/longhornio/longhorn-manager") "runsByTag: not without a tag")
     ];
+
+  # Every rendered container whose image is pinned by digest pulls it only
+  # once (imagePullPolicy = "IfNotPresent": lib/images.nix pinChartImages,
+  # run by every app's objects), unless it set its own policy: an
+  # airgapped node otherwise keeps re-pulling an image it already has
+  # (ImagePullBackOff), as #515's audiobookshelf-only fix found. The same
+  # labs as chart-images, plus a catalog one, between them render every
+  # catalog entry's and platform service's own containers, not only
+  # charts'.
+  pull-policy =
+    let
+      inherit (import ../../lib/images.nix { inherit lib; }) objectContainers;
+      checked = [
+        "monitoring-full"
+        "monitoring"
+        "app-backups-vm"
+        "flux-bootstrap-vm"
+        "cilium-bootstrap-vm"
+        "catalog-k8s"
+      ];
+      problemsOf =
+        name:
+        let
+          lab = labs.${name};
+          containers = lib.concatMap (lib.concatMap objectContainers) (
+            lib.attrValues lab.nixidyEnv.config.build._transformedObjects
+          );
+        in
+        map (c: "${c.name} (${name}): ${c.image}, imagePullPolicy ${c.imagePullPolicy or "unset"}") (
+          lib.filter (
+            c: lib.hasInfix "@sha256:" c.image && (c.imagePullPolicy or null) != "IfNotPresent"
+          ) containers
+        );
+    in
+    report "pull-policy"
+      "These rendered containers are pinned by digest but don't have imagePullPolicy = \"IfNotPresent\""
+      (lib.unique (lib.concatMap problemsOf checked));
 }

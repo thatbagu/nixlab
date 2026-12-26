@@ -5,7 +5,7 @@
 
 Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`.
 
-[Homepage](https://nextcloud.com).
+[Homepage](https://nextcloud.com). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.nextcloud.enable = true;
@@ -53,6 +53,18 @@ apps.nextcloud.enable = true;
 | `var-lib-nextcloud` | `50Gi` | yes |
 | `var-lib-nextcloud-dumps` | `10Gi` | yes |
 | `var-lib-postgresql` | `10Gi` | no |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `docker.io/library/nextcloud` | `var-lib-nextcloud` | `/var/www/html` |
+
+Its database is a server (postgres), not a plain file: loaded the same way its own runtime switch would (its existing load path).
+
+Once the data is in place: `setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=/var/lib/nextcloud nextcloud-occ maintenance:mode --off && setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=/var/lib/nextcloud nextcloud-occ maintenance:data-fingerprint && setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=/var/lib/nextcloud nextcloud-occ files:scan --all && setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=/var/lib/nextcloud nextcloud-occ maintenance:repair`.
 
 ## More
 

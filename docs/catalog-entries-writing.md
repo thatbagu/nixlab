@@ -4,7 +4,7 @@ This page is for writing a catalog entry's data: what the app is, how it runs on
 
 ## Start with `nix run .#new`
 
-In nixlab's repository, `nix run .#new -- catalog-app <name>` (kebab-case) writes `catalog/<name>.nix` with every part below filled in, a stub for its image in `pins/default.nix`, its line in the CHANGELOG, and its place in the `vm-catalog-1` test.
+In nixlab's repository, `nix run .#new -- catalog-app <name>` (kebab-case) writes `catalog/<name>.nix` with every part below filled in, a stub for its image in `pins/default.nix`, its changie fragment (`.changes/unreleased/`), and its place in the `vm-catalog-1` test.
 
 Each decision it leaves to you is a `# TODO(new): <field>: ...` line. An image stub or a `"TODO"` in `meta` counts too. Until none is left, the build refuses the entry, naming each one: `catalog/<name>.nix: fill in port, meta.description, ...`.
 
@@ -46,7 +46,7 @@ If the NixOS module uses one of these, give it a static user on Kubernetes inste
 
 | Attribute | What it is |
 |---|---|
-| `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (an extra page in the docs, beyond its own generated `docs/apps/<name>.md`), `title` (its display name, e.g. `"Uptime Kuma"`; default its name), `icon` (its name in `pins/default.nix` `icons.names`, an icon of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons); default none, its initial instead). |
+| `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `tier` (`"popular"` or `"standard"`, required - see [Catalog tiers](./catalog-entries.md#catalog-tiers); `nix run .#new` writes `"standard"`), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (an extra page in the docs, beyond its own generated `docs/apps/<name>.md`), `title` (its display name, e.g. `"Uptime Kuma"`; default its name), `icon` (its name in `pins/default.nix` `icons.names`, an icon of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons); default none, its initial instead). |
 | `settings` | nixlab's own settings for the app, as module options (below). |
 | `secrets` | the app's own secrets, generated like the platform's: `{ <secret>.<key> = { generate = 24; }; }` (below). |
 | `native` | `port`, `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its volumes: what its backup stops, its env goes to and `nixlab logs` shows; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
@@ -55,6 +55,7 @@ If the NixOS module uses one of these, give it a static user on Kubernetes inste
 | `move` | for data that isn't the same files on both sides (see [Switching Runtimes](./catalog-entries-switching.md)). |
 | `parity` | the defaults both sides must agree on (below). |
 | `version` | which side's version is the source of truth: `follows = "nixpkgs"` (the default) or `"image"`, kept in step by `nix run .#fix` (see [Versions and Updates](./catalog-entries-versions.md)). Optional. |
+| `import` | recognized alternative images, their own path mapping, its database and an after step: mostly derived (see [The import section](#the-import-section)). Optional. |
 
 An entry can also be a function, `{ lib, ... }: { ... }`, for `lib.mkOption` and the like. It gets what it asks for of `lib` and `images` (the pinned images, `images.<name>`), so `{ lib, images, ... }:` works too.
 
@@ -140,6 +141,41 @@ parity = {
 `config` is the NixOS configuration, `k` the Kubernetes side as nixlab maps it (`k.args`: the `nixlab.webApp` or `nixlab.chartApp` arguments, a chart's final `values` among them). The `catalog-parity` check evaluates both with the defaults and requires the two to be equal. It requires a `parity` of every entry with both sides. Put the security-relevant defaults in it.
 
 `parity` should also compare the version on both sides: see [Versions and Updates](./catalog-entries-versions.md).
+
+## The import section
+
+Every entry gets an `import` section (docs/importing-data.md: "Bringing Your Data"), whichever [tier](./catalog-entries.md#catalog-tiers) it's in, mostly derived: the images it recognizes (its own pin, plus any alternatives), where each one's data maps onto its `volumes`, its database (when it has one) and an optional step to run once imported data is in place. `nix run .#fix` has nothing to do here: it's a check (`importErrors`, lib/catalog/import.nix), not a build output.
+
+Most of it needs no `import` at all: an entry's own pinned image already recognizes itself, at the path mapping its `volumes` already declare. Add one only for what isn't derived:
+
+```nix
+import = {
+  # Popular images besides the one nixlab pins (linuxserver.io, hotio,
+  # ...), researched per app, only real, maintained ones. No tag:
+  # recognition matches the repository, whatever tag the source has.
+  alternatives = [ "lscr.io/linuxserver/@NAME@" ];
+  # Where an alternative's own image lays a volume out, only where it
+  # differs from the default mapping (every image's: the volume's own
+  # `kubernetes` path); null leaves a volume out of that image's mapping
+  # entirely (nothing there to import, e.g. a cache the image doesn't
+  # split out on its own).
+  paths."lscr.io/linuxserver/@NAME@" = {
+    data = "/config";
+  };
+  # "sqlite" (a plain file in the volume, carried with it, no load step
+  # of its own) or "postgres" (a server database: also needs
+  # meta.dbRestore, its existing load path, with a dumpFile - the exact
+  # name it loads from, which nixlab import data copies --db-dump to -
+  # the entry contract requires both then). Left out: no database, its
+  # data is files only.
+  database = "sqlite";
+  # A hook, run once imported data is in place and the app has started
+  # (same shape as a handover hook: a string, or { native; kubernetes; }).
+  after = "occ files:scan --all";
+};
+```
+
+`nixlab import data <app> <source>` ([Bringing Your Data](./importing-data.md)) reads only this contract: no app special cases outside `catalog/*.nix`. A generated test per entry (a fixture laid out at a recognized image's own path, imported into the entry's own volume, then the entry's own module started on it) checks the contract itself, independent of the CLI.
 
 ## Docs for your entry
 

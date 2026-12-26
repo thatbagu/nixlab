@@ -7,9 +7,10 @@
 #   kubernetes.nix  the wireguard namespace's pod (modules/k8s/platform/vpn/):
 #                   wg0.conf from a template its init container fills in,
 #                   Caddy for the VPN-only sites and single sign-on (Dex)
-#   native.nix      wg0 on vpn.node (modules/nixos/native/vpn); the VPN-only
+#   native.nix      wg0 on vpn.node (./wireguard, the native NixOS module,
+#                   moved in from modules/nixos/native/vpn); the VPN-only
 #                   sites served by the gateway's Caddy on the same node
-#                   (modules/nixos/native/gateway)
+#                   (modules/core/gateway/caddy)
 # Both put the same per-peer rules (`rules`) in the same chain
 # (NIXLAB-WG-PEERS), which FORWARD jumps to first for everything in from
 # wg0: the pod's own FORWARD (its network namespace), natively the node's
@@ -57,6 +58,11 @@ rec {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
   };
+  # The native WireGuard module (vars.nix kubernetes.enable = false): one
+  # line for modules/nixos/base/node.nix, no provider listing of its own
+  # to keep in sync (the VPN has only the one native implementation;
+  # unlike core/dns's providers, it isn't selectable).
+  nixosModules = [ ./wireguard ];
   interface = [
     "name"
     "enable"

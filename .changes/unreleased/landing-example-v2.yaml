@@ -1,0 +1,16 @@
+kind: Docs
+body: |-
+  **The landing page's `vars.nix` example is rewritten to land the "wait,
+  that's all?" moment**: apps first, each with a short, true-by-default
+  payoff comment (no claim of SSO or backups, since neither is on without
+  more setup), the node's required settings after, and a new browser mock
+  next to the code showing the three resulting `https://` URLs with
+  padlocks. A footnote shows the one line that moves Immich onto
+  Kubernetes, honest about needing `profile = "cluster"` and per-app
+  backups to S3 first. `tests/unit/landing-example.nix` (from the previous
+  rewrite) still types the example through nixlab's real settings
+  evaluation. Also: `docs/nas.md` links back to `docs/importing-data.md`,
+  `docs/without-kubernetes.md` links the native-vs-Kubernetes comparison
+  near the top and moves its "What's not there (yet)" caveats earlier, and
+  `docs/coming-from-nixos.md` gives the 10+ Caddy vhosts example its own
+  heading.

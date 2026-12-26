@@ -76,11 +76,12 @@ app.
 | `pihole` | <https://hub.docker.com/r/pihole/pihole> |
 | `prometheus` | <https://quay.io/repository/prometheus/prometheus> |
 | `prometheus-alertmanager` | <https://quay.io/repository/prometheus/alertmanager> |
+| `prometheus-alertmanager-v0-35-1-distroless` | <https://quay.io/repository/prometheus/alertmanager> |
 | `prometheus-node-exporter-v1-13-1` | <https://quay.io/repository/prometheus/node-exporter> |
 | `prometheus-node-exporter-v1-13-1-distroless` | <https://quay.io/repository/prometheus/node-exporter> |
 | `prometheus-operator` | <https://quay.io/repository/prometheus-operator/prometheus-operator> |
 | `prometheus-operator-prometheus-config-reloader` | <https://quay.io/repository/prometheus-operator/prometheus-config-reloader> |
-| `prometheus-v3-16-0-distroless` | <https://quay.io/repository/prometheus/prometheus> |
+| `prometheus-v3-17-0-distroless` | <https://quay.io/repository/prometheus/prometheus> |
 | `rclone` | <https://hub.docker.com/r/rclone/rclone> |
 | `sig-storage-snapshot-controller` | <https://registry.k8s.io/sig-storage/snapshot-controller> |
 | `snapshot-controller` | <https://piraeus.io/helm-charts/> |
@@ -97,13 +98,25 @@ homepage.
 
 | App | Homepage |
 |---|---|
+| `audiobookshelf` | <https://www.audiobookshelf.org> |
 | `forgejo` | <https://forgejo.org> |
 | `home-assistant` | <https://www.home-assistant.io> |
 | `immich` | <https://immich.app> |
 | `jellyfin` | <https://jellyfin.org> |
+| `navidrome` | <https://www.navidrome.org> |
 | `nextcloud` | <https://nextcloud.com> |
 | `signal-proxy` | <https://github.com/signalapp/Signal-TLS-Proxy> |
 | `telegram-proxy` | <https://github.com/9seconds/mtg> |
 | `uptime-kuma` | <https://github.com/louislam/uptime-kuma> |
 | `vaultwarden` | <https://github.com/dani-garcia/vaultwarden> |
+
+
+## Ideas and patterns
+
+Not dependencies: ideas nixlab's own design draws on.
+
+| Idea | What nixlab takes from it |
+|---|---|
+| [import-tree](https://github.com/vic/import-tree) | auto-importing every file into that evaluation, the pattern's own suggested library |
+| [the dendritic pattern](https://github.com/mightyiam/dendritic) | one top-level module evaluation, where every file is a module: see docs/architecture-direction.md |
 

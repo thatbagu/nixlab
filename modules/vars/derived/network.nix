@@ -37,7 +37,7 @@ in
     vpn = {
       subnet = str "The VPN's subnet, a /24: the server is .1, clients get .2 to .254.";
       groups = raw "The VPN groups: vpn.groups, merged over nixlab's (admin, family, friends, guests).";
-      dns = nullStr "The DNS server VPN clients use: Pi-hole, or your router without it. Without Kubernetes, Pi-hole runs on the master, reached through the tunnel at the VPN server's address.";
+      dns = nullStr "The DNS server VPN clients use: the lab's (dns.enable), or your router without it. Without Kubernetes, it runs on the master, reached through the tunnel at the VPN server's address.";
       network = str "The subnet's own address.";
       serverIp = str "The VPN server's address (.1).";
       address = function types.str "The subnet's nth address.";
@@ -46,16 +46,16 @@ in
       errors = strs "The VPN's mistakes (users' addresses and groups).";
     };
     networkStack = str "The pod network and load balancer (network/): network.stack.";
-    ingressImplementation = str "What serves the Gateway API (ingress/): ingress.implementation.";
+    gatewayImplementation = str "What serves the Gateway API (ingress/): gateway.implementation.";
     dnsProvider = str "The lab's DNS server (core/dns/): dns.provider, \"pihole\", \"blocky\", \"adguard\" or \"technitium\".";
     dnssec = bool "dns.dnssec: validate DNSSEC on upstream lookups, on by default. Pi-hole, AdGuard Home and Technitium DNS Server each map it to their own validation setting; Blocky has no DNSSEC validation support, so it has no effect with it (core/dns/'s own `dnssec` capability).";
     networkPolicies = bool "Apps are isolated from each other by NetworkPolicies (lib/apps/isolation.nix): networkPolicies.enable, with Kubernetes.";
     apiServer = nullStr "The first master's fixed address (Cilium reaches the API server there).";
-    # The edge proxy: HAProxy at nginxIp, in front of the gateway. It shares
-    # port 443 between HTTPS (routed to the gateway by the TLS server name)
-    # and the Telegram proxy, and forwards raw TCP ports to your services.
-    # The gateway then only listens inside the cluster and gets each
-    # client's real address over the PROXY protocol.
+    # The edge proxy: HAProxy at gateway.address, in front of the gateway.
+    # It shares port 443 between HTTPS (routed to the gateway by the TLS
+    # server name) and the Telegram proxy, and forwards raw TCP ports to
+    # your services. The gateway then only listens inside the cluster and
+    # gets each client's real address over the PROXY protocol.
     edge = {
       enable = bool "The edge proxy runs: edge.enable, or with the Telegram proxy.";
       domains = strs "Domains whose HTTPS goes to the gateway, with all their subdomains: domain and edge.domains.";
@@ -104,12 +104,11 @@ in
     };
     ipPools = {
       metallb = str "MetalLB's (or Cilium's) address pool: metallbPool.";
-      nginxExternal = nullStr "The gateway's address.";
-      pihole = nullStr "Pi-hole's.";
+      gateway = nullStr "The gateway's address.";
+      dns = nullStr "The DNS server's.";
       wireguard = nullStr "The VPN's.";
       lanGateway = nullStr "Cilium's gateway: the lan apps' Gateway.";
     };
-    piholeIp = nullStr "Pi-hole's address.";
     tls = {
       defaultIssuer = str "The issuer every Certificate uses: Let's Encrypt with Cloudflare, otherwise the internal homelab CA.";
       stagingIssuer = str "Let's Encrypt's staging issuer.";
@@ -123,14 +122,14 @@ in
       inherit (config.vpn) subnet;
       groups = lib.recursiveUpdate defaultGroups (withoutNulls config.vpn.groups);
       dns =
-        if !config.pihole.enable then
+        if !config.dns.enable then
           config.upstreamDns
         else if d.kube then
-          d.ipPools.pihole
-        # Natively, Pi-hole on the VPN's node is reached through the
+          d.ipPools.dns
+        # Natively, the DNS server on the VPN's node is reached through the
         # tunnel, at the server's address; on another node, at its own.
-        else if d.core.vpn.node != null && d.core.pihole.node != d.core.vpn.node then
-          d.core.pihole.address
+        else if d.core.vpn.node != null && d.core.dns.node != d.core.vpn.node then
+          d.core.dns.address
         else
           d.vpn.serverIp;
       network = net.network d.vpn.subnet;
@@ -147,7 +146,7 @@ in
       errors = failed vpnChecks;
     };
     networkStack = config.network.stack;
-    ingressImplementation = config.ingress.implementation;
+    gatewayImplementation = config.gateway.implementation;
     dnsProvider = config.dns.provider;
     inherit (config.dns) dnssec;
     networkPolicies = config.networkPolicies.enable && d.kube;
@@ -261,12 +260,11 @@ in
     };
     ipPools = {
       metallb = config.metallbPool;
-      nginxExternal = orSingle config.nginxIp;
-      pihole = orSingle config.piholeIp;
-      wireguard = orSingle config.wireguardIp;
+      gateway = orSingle config.gateway.address;
+      dns = orSingle config.dns.address;
+      wireguard = orSingle config.vpn.address;
       lanGateway = config.lanGatewayIp;
     };
-    piholeIp = d.ipPools.pihole;
     tls = {
       defaultIssuer = if d.cloudflare then "letsencrypt-prod" else "homelab-ca";
       stagingIssuer = "letsencrypt-staging";

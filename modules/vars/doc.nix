@@ -47,9 +47,6 @@ let
         "dns"
         "upstreamDns"
         "metallbPool"
-        "piholeIp"
-        "wireguardIp"
-        "nginxIp"
         "lanGatewayIp"
         "vpn"
         "wireguardUsers"
@@ -67,10 +64,9 @@ let
         "gitRepository"
         "renderedBranch"
         "metallb"
-        "longhorn"
+        "storage"
         "ingress"
         "certManager"
-        "pihole"
         "overrides"
       ];
     }

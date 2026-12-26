@@ -6,42 +6,61 @@ The order follows one idea: first make what you already run safer and easier to 
 
 ## Now
 
-These are built and tested on `main`, and come out with an upcoming release:
+These are built and tested on `main`, on their way to you:
 
-- **Four DNS servers to choose from.** Pi-hole, Blocky, AdGuard Home and Technitium. You can switch between them with one setting. DNSSEC validation is on by default where the server supports it.
-- **Nextcloud from its official Helm chart, with your data.** Switching Nextcloud between running natively, as a NixOS image and from the chart now carries its files and database in both directions.
-- **Safer app switching.** Apps can add their own steps to a switch, for example turning on maintenance mode first. A switch that's interrupted resumes on its own. You can allow or refuse each direction separately.
-- **Automatic version updates.** Each catalog app says whether its Kubernetes image follows nixpkgs or the other way round, and nixlab updates both sides together, hashes included.
-- **Easier docs and a new website.** Shorter sentences, a glossary, and a home at [nixlab.sh](https://nixlab.sh).
+- **Immich.** Back up and browse your photos and videos, with face recognition and search.
+- **Home Assistant.** Your smart home's dashboard and automations.
+- **Navidrome and Audiobookshelf.** Stream your music library and your audiobooks.
+- **Authelia, a second way to sign in.** Its own login, with a password of your own and a second factor (one-time codes or passkeys), alongside nixlab's original sign-on.
+- **A page for every app, and an Apps page on the website.** What each app is, how to turn it on, and its own settings, all in one place; browse and filter them on [nixlab.sh](https://nixlab.sh).
 
 ## Next
 
-### New apps
+- **A simpler inside.** Every feature, sign-on, storage, networking, and so on, moves into one folder of nixlab's own code, making it easier to extend.
+- **What every lab runs, on the Apps page.** The built-in parts (DNS server, gateway, sign-on, certificates, storage, monitoring, backups, VPN) shown next to the apps, with how to choose each one.
+- **Checked updates.** Image signatures verified before an update merges by itself, where the upstream project signs its images.
 
-- **First batch:** Immich (photo backup), Paperless-ngx (documents), Home Assistant (home automation), and Audiobookshelf and Navidrome (audiobooks and music).
-- **App stacks.** One setting turns on a group of apps that work together, with their shared storage, connections and keys already wired.
-- **A media stack:** Sonarr, Radarr, Lidarr, Prowlarr, Bazarr, Jellyseerr and a download client, connected to Jellyfin and your NAS. nixlab ships the software and its wiring. Which sources you connect is up to you.
+### Running alongside a hypervisor
 
-### Changing big decisions after install
+- **nixlab as a virtual machine.** Proxmox, virt-manager, VirtualBox or Hyper-V: the right guest tools turned on by themselves, and a tested guide for each.
+- **Your cluster on one Proxmox box.** nixlab creates its own machines as VMs through Proxmox, so trying a three-machine cluster needs only one computer.
 
-Today, some choices are fixed when you install. These make them switchable, with your data:
+### Moving to nixlab from elsewhere
 
-- **Storage:** Longhorn or the simpler local storage.
-- **Size:** one machine or a cluster.
-- **Network:** flannel or Cilium.
+- **Guides for each starting point.** Docker Compose, Unraid, TrueNAS, CasaOS, Umbrel, YunoHost, Proxmox and Kubernetes, step by step.
+- **Commands that do the moving.** Import an app's data, turn a Compose file into apps, bring secrets over (from agenix or `.env` files), and import DNS records and proxy routes, with a dry run first that shows what maps where.
 
-### Seeing and protecting your lab
+### More ways to sign in
 
-- **Central logs.** Every node's and app's logs in one place, searchable, kept for a set time.
-- **A second login factor.** One-time codes or passkeys for nixlab's login and single sign-on.
-- **Protection for public apps.** Rate limits and automatic bans for repeated failed logins, on every gateway nixlab supports.
-- **Storage for switching inside your lab.** An optional S3 store in the lab itself, so moving an app between runtimes doesn't need a cloud account.
+- **Pocket ID, Authentik and Kanidm.** More sign-on providers to choose from, alongside Dex and Authelia.
+
+### More apps
+
+- **Paperless-ngx and Syncthing.** Scan and search your documents; sync files between your own devices.
+- **App stacks.** One setting turns on a group of apps that work together, with their storage, connections and keys already wired.
+- **A media stack.** Sonarr, Radarr, Lidarr, Prowlarr, Bazarr, a request tool and a download client, connected to Jellyfin and your NAS.
+- **Plex.** An alternative to Jellyfin, off by default.
+- **A dashboard.** One page linking to all your apps.
+- **More apps people ask for.** Budgeting, recipes, an RSS reader, bookmarks, PDF tools, notes, books, retro games, and automation.
+
+### Developer tools
+
+- **Run your own CI, a container registry and a Nix package cache.** Plus VS Code in the browser, error tracking, and analytics for your own apps.
+
+### Local AI
+
+- **Ollama and Open WebUI.** Run language models on your own hardware, with a chat interface.
 
 ## Later
 
+- **Game servers,** starting with Minecraft.
+- **Email.** Send through a relay, or host your own mail server.
+- **nixlab as your hypervisor.** Run virtual machines as apps (Home Assistant OS, Windows, pfSense or OPNsense), with backups and the gateway like any app.
+- **The fediverse, and nixlab's own chat room.** GoToSocial, Lemmy, Mastodon, PeerTube and more, plus a Matrix chat room for the nixlab community.
+- **More hardening.** Central logs, protection for public apps, scanning running images for known vulnerabilities, and scheduled test restores of your backups.
+- **Changing big decisions after install.** Storage (including an existing NAS for your apps' data), the size of your lab, and its network, switchable with your data kept.
 - **Independence from GitHub.** Your lab's code, checks and updates hosted on the lab itself, with GitHub as an optional mirror.
-- **More hardening.** Default resource limits and security policies for pods, scanning of running images for known vulnerabilities, and scheduled test restores of your backups.
-- **A Cilium-only edge.** Labs that run fully on Cilium can drop the separate HAProxy edge proxy.
+- **nixlab for everyone.** A guided installer (on Windows too) and simpler day-to-day tools, for people who don't use a terminal. Once the base is stable.
 
 ## Always
 
@@ -50,4 +69,4 @@ Today, some choices are fixed when you install. These make them switchable, with
 
 ## Ask for something
 
-Want an app or a feature? Open an issue on [GitHub](https://github.com/thatbagu/nixlab/issues). Requests decide which apps come next.
+Want an app or a feature? Open an issue on [GitHub](https://github.com/nixlab-sh/nixlab/issues). Requests decide which apps come next.

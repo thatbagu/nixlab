@@ -163,7 +163,7 @@ cloudflare.publicIp = "203.0.113.7"; # the records point here: no lookups, check
 
 Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `cloudflare.ddns.enable = false;`. Both work the same with or without Kubernetes.
 
-**Records it no longer keeps are removed.** Each record the job writes carries the comment `managed by nixlab: <domain> (cluster)` (natively, `(native)`), and a record of a name it keeps gets that comment. A record with that exact comment that's no longer in the set (an app made private or removed, a name taken out of `cloudflare.ddns.records`) is deleted at the next run. A record without it is never touched: yours, another lab's in the same zone, or one written by nixlab v0.34.0 or earlier (delete those by hand: [Upgrading from v0.33.0](./updates-basics.md#upgrading-from-v0330)). To keep a record nixlab wrote after it stops keeping it, change or remove its comment in Cloudflare. (Only in the zones it still keeps a record in; the token's DNS edit permission covers the deletes.)
+**Records it no longer keeps are removed.** Each record the job writes carries the comment `managed by nixlab: <domain> (cluster)` (natively, `(native)`), and a record of a name it keeps gets that comment. A record with that exact comment that's no longer in the set (an app made private or removed, a name taken out of `cloudflare.ddns.records`) is deleted at the next run. A record without it is never touched: yours, another lab's in the same zone, or one written by nixlab v0.34.0 or earlier (delete those by hand: [Upgrading from v0.33.0](./upgrade-notes.md#upgrading-from-v0330)). To keep a record nixlab wrote after it stops keeping it, change or remove its comment in Cloudflare. (Only in the zones it still keeps a record in; the token's DNS edit permission covers the deletes.)
 
 ### `cloudflare.ddns.records`
 
@@ -191,10 +191,10 @@ The platform's services get fixed LAN addresses, so your router and devices can 
 | Setting | Example | What answers there |
 |---|---|---|
 | `metallbPool` | `"192.168.1.192/26"` | the range the addresses below come from (a `/26` is plenty) |
-| `nginxIp` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. (The name predates the move from nginx to Traefik.) |
+| `gateway.address` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. |
 | `lanGatewayIp` | `"192.168.1.195"` | only with Cilium's gateway: its second gateway, for lan apps (`exposure = "lan"`), open only to your LAN and the VPN. Don't forward it on your router. |
-| `piholeIp` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
-| `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only apps' proxy (TCP 443) |
+| `dns.address` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
+| `vpn.address` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only apps' proxy (TCP 443) |
 | `upstreamDns` | `"192.168.1.1"` | where Pi-hole forwards what it doesn't block: usually your router |
 
 All of them must be in your LAN's subnet, **outside your router's DHCP range**, and inside `metallbPool`. With `profile = "single"` there's no pool: everything answers on the node's own address (k3s' own load balancer). With Cilium, Cilium hands out the same addresses from `metallbPool`, so it needs one, and it doesn't work with `profile = "single"`: both are configuration errors.
@@ -234,7 +234,7 @@ wireguardUsers.alice = {
 
 Changes to the access groups, merged over the built-in ones (`admin`: everything; `family`: `lan.subnet`; `friends`, `guests`: only DNS and home services through the VPN proxy). Add groups the same way. See [VPN Users: Access groups](./wireguard.md#access-groups).
 
-### `network.stack` and `ingress.implementation`
+### `network.stack` and `gateway.implementation`
 
 The pod network, and what serves the Gateway API for your apps:
 
@@ -245,19 +245,19 @@ The pod network, and what serves the Gateway API for your apps:
 
 Cilium needs the first master's fixed `address` (with kube-proxy gone, it reaches the API server there). Leave `metallb` off with it. The master installs Cilium first on a fresh cluster, then the GitOps controller manages it like any app. Pick it when you install: switching an existing cluster means reinstalling it.
 
-`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Lan apps (`exposure = "lan"`) then get a second gateway at `lanGatewayIp`, which only your LAN, the pod network and the VPN may reach (Cilium's gateway has no per-route allow-list). Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`. **Switching on a running cluster** is this one setting: the Gateway, with its certificates, moves to the new implementation, which takes over the routes; expect a minute or two between them. VM-tested both ways (`vm-gateway-switch`).
+`gateway.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Lan apps (`exposure = "lan"`) then get a second gateway at `lanGatewayIp`, which only your LAN, the pod network and the VPN may reach (Cilium's gateway has no per-route allow-list). Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`. **Switching on a running cluster** is this one setting: the Gateway, with its certificates, moves to the new implementation, which takes over the routes; expect a minute or two between them. VM-tested both ways (`vm-gateway-switch`).
 
 ```nix
 # vars.nix
 network.stack = "cilium";
-ingress.implementation = "cilium"; # optional
+gateway.implementation = "cilium"; # optional
 lanGatewayIp = "192.168.1.195"; # with Cilium's gateway: the lan apps' address
 nodes.mymaster.address = "192.168.1.10";
 ```
 
 ### `edge`
 
-HAProxy at `nginxIp`, in front of the gateway, so one address and port 443 can serve several things. Off by default (the gateway owns `nginxIp`); on with `edge.enable` or `apps.telegram-proxy.enable`. Needs `ingress.enable`.
+HAProxy at `gateway.address`, in front of the gateway, so one address and port 443 can serve several things. Off by default (the gateway owns `gateway.address`); on with `edge.enable` or `apps.telegram-proxy.enable`. Needs `ingress.enable`.
 
 - `:80` goes to the gateway.
 - `:443` is routed by TLS server name: `domain`, `edge.domains` and their subdomains go to the gateway; VPN-only names (`auth.<domain>`, apps with `exposure = "vpn"`) are refused; anything else goes to the Telegram proxy when it's on, otherwise the gateway.
@@ -283,7 +283,7 @@ The gateway then only listens inside the cluster and gets each client's real add
 
 `kubernetes.enable = false` drops k3s altogether: apps run natively on their node, behind Caddy on the first master. It works on one machine or several, with no failover between them. See [Without Kubernetes](./without-kubernetes.md).
 
-Natively, each core service can run on a node of your choice (default: the first master), by its key in `nodes` or its hostname: `gateway.node` (Caddy, the status page, DDNS, the tunnel), `pihole.node`, `vpn.node` and `monitoring.node`. Everything that points at a service follows it (the DNS your devices and VPN clients use, Pi-hole's records, the firewalls), and a node set for the gateway, Pi-hole or the VPN needs its fixed address. VPN-only apps need the VPN and the gateway on one node. With Kubernetes these settings are ignored, with a warning. See [Placing the core services](./without-kubernetes.md#placing-the-core-services).
+Natively, each core service can run on a node of your choice (default: the first master), by its key in `nodes` or its hostname: `gateway.node` (Caddy, the status page, DDNS, the tunnel), `dns.node`, `vpn.node` and `monitoring.node`. Everything that points at a service follows it (the DNS your devices and VPN clients use, Pi-hole's records, the firewalls), and a node set for the gateway, Pi-hole or the VPN needs its fixed address. VPN-only apps need the VPN and the gateway on one node. With Kubernetes these settings are ignored, with a warning. See [Placing the core services](./without-kubernetes.md#placing-the-core-services).
 
 ### Platform layers
 
@@ -295,15 +295,15 @@ Every layer of the platform is optional and **on by default**. Turned off, nixla
 | `metallb.enable` | fixed LAN addresses for services | k3s' own load balancer: services get the nodes' addresses |
 | `ingress.enable` | the gateway: `https://<app>.<domain>` | no routes for apps |
 | `certManager.enable` | TLS certificates | no certificates |
-| `longhorn.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node (changing it on a running cluster: [move each volume](./backups.md#changing-a-volumes-storage-class)) |
-| `pihole.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
+| `storage.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node (changing it on a running cluster: [move each volume](./backups.md#changing-a-volumes-storage-class)) |
+| `dns.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
 | `vpn.enable` | the WireGuard VPN | no VPN |
 
 On a running cluster under Argo CD, a layer or app you turn off (in `vars.nix`, or a removed `apps/` file) is removed from the cluster with what it deployed. Volumes (PVCs), CRDs, namespaces and the Gateway are kept, and Longhorn, turned off, is left in place.
 
 `gitops.engine` picks the controller: `"argocd"` (the default, with its web UI) or `"flux"` (no UI, lighter; `flux get kustomizations` on the master). See [Architecture: Flux](./architecture.md#flux-instead-of-argo-cd). **Switching a running cluster** is this one setting: on the next deploy the master removes the engine no longer in use (its namespace, CRDs and objects), then the new one installs itself and takes over everything as it is. Nothing the old engine deployed is deleted or recreated: Argo CD's Applications lose the finalizer that would delete their resources, and Flux's Kustomizations stop pruning, before either goes. Turning `gitops.enable` off removes both, and k3s' auto-deploy takes over. (A VM test switches a running cluster both ways: `vm-gitops-switch`.) Don't delete `argocd` or `flux-system` by hand: an engine still running deletes what its objects deployed.
 
-Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `sso.enable` needs `vpn` and `certManager`; `apps.signal-proxy` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `longhorn`.
+Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `sso.enable` needs `vpn` and `certManager`; `apps.signal-proxy` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `storage`.
 
 ### A minimal cluster
 
@@ -315,8 +315,8 @@ gitops.enable = false;
 metallb.enable = false;
 ingress.enable = false;
 certManager.enable = false;
-longhorn.enable = false;
-pihole.enable = false;
+storage.enable = false;
+dns.enable = false;
 vpn.enable = false;
 cloudflare.enable = false;
 ```
@@ -347,7 +347,7 @@ Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic lo
 
 They're in the [App Catalog](./catalog.md) now, off by default (`apps.signal-proxy.enable = true`). Both run on Kubernetes only: the platform routes them in ways that have no native counterpart. Both are public by nature (they're for people elsewhere), so they take no `exposure`.
 - **Signal** (`signal.<domain>`): a [Signal TLS proxy](./apps/signal-proxy.md) for people where Signal is blocked. Only with `cloudflare.enable`, for a publicly trusted certificate and public DNS.
-- **Telegram** (`telegram.<domain>:443`): a Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `nginxIp`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
+- **Telegram** (`telegram.<domain>:443`): a Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `gateway.address`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
 
 Before v0.33 they were `signalProxy.enable` (on by default with Cloudflare) and `telegramProxy.enable`; those settings are now ignored (with a warning that they aren't nixlab settings).
 

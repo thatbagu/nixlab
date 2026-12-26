@@ -6,7 +6,7 @@
 }:
 
 with lib;
-# Switching the gateway back from Cilium's (ingress.implementation): Cilium
+# Switching the gateway back from Cilium's (gateway.implementation): Cilium
 # made a LoadBalancer Service for the Gateway, holding its address, and
 # leaves it once the Gateway isn't its class anymore; the Gateway stays (it's
 # protected), so nothing else removes it. Once the Gateway is on Traefik's
@@ -28,7 +28,7 @@ with lib;
       (
         derived.layers.ingress
         && derived.networkStack == "cilium"
-        && derived.ingressImplementation == "traefik"
+        && derived.gatewayImplementation == "traefik"
       )
       {
         description = "Free the gateway's address and routes from what Cilium left";

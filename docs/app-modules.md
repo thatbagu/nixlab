@@ -108,9 +108,10 @@ Natively, the app's port stays closed to the LAN: only the gateway reaches it. W
 | `runAsUser` | `--user=<uid>:<uid>`, and its volumes' directories are that user's |
 | `hostAliases` | `--add-host` entries |
 | `responseHeaders` | set by the gateway, Kubernetes' or Caddy |
+| `auth` | works natively too: Caddy's own `forward_auth`, to the native oauth2-proxy (`auth.provider`) or, with `sso.provider = "authelia"`, Authelia's forward-auth endpoint directly. Not yet together with `routeRules` (below). |
 | `routeRules` | on Kubernetes as they are; natively served by Caddy: path matches `Exact` and `PathPrefix`, `method`, `headers` and `queryParams` `Exact`, the filters `RequestHeaderModifier`, `ResponseHeaderModifier`, `RequestRedirect` and `URLRewrite`, several backends by weight (each a native app, at port 80). Anything Caddy can't do exactly as Gateway API says (regular expressions, `RequestMirror`, `CORS`, other `ExtensionRef`s, `timeouts`, a backend's own `filters`, a backend that isn't a native app) is refused, naming the app and the rule; so is `routeRules` with `auth` |
 | `replicas = 1`, `serviceAccountToken = false`, `preferWorkers` | accepted (one copy, on `node`, no Kubernetes API) |
-| `vpnEgress`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `initContainers`, `claims`, `mounts`, `container`, `auth`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
+| `vpnEgress`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `initContainers`, `claims`, `mounts`, `container`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
 
 With `nixos`, the container options (`command`, `args`, `devices`, `resources`, `runAsUser`, `hostAliases`) are refused: set their equivalent in the module (e.g. `systemd.services.<name>.serviceConfig.MemoryMax`). A misspelt option is refused natively too, as on Kubernetes.
 
@@ -374,9 +375,9 @@ nixlab's own apps (the platform, the status page, ...) live in nixlab, not in yo
 | `vars.wireguardUsers` | `vars.nix` | attrset of VPN users |
 | `vars.gitRepository`, `vars.renderedBranch` | `vars.nix` | Argo CD source |
 | `vars.ipPools.metallb` | `vars.metallbPool` | `"192.168.1.192/26"` |
-| `vars.ipPools.nginxExternal` | `vars.nginxIp` | `"192.168.1.193"` (`null` when not set: it's needed only with the gateway on) |
-| `vars.ipPools.pihole` / `vars.piholeIp` | `vars.piholeIp` | `"192.168.1.250"` (`null` when not set: it's needed only with Pi-hole on) |
-| `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` (`null` when not set: it's needed only with the VPN on) |
+| `vars.ipPools.gateway` | `vars.gateway.address` | `"192.168.1.193"` (`null` when not set: it's needed only with the gateway on) |
+| `vars.ipPools.dns` / `vars.dns.address` | `vars.dns.address` | `"192.168.1.250"` (`null` when not set: it's needed only with DNS on) |
+| `vars.ipPools.wireguard` | `vars.vpn.address` | `"192.168.1.194"` (`null` when not set: it's needed only with the VPN on) |
 | `vars.namespaces.<name>` | `vars/derived.nix` | `"monitoring"` |
 | `vars.tls.defaultIssuer` | `vars/derived.nix` | `"letsencrypt-prod"` (`"homelab-ca"` without Cloudflare) |
 | `vars.tls.stagingIssuer` | `vars/derived.nix` | `"letsencrypt-staging"` |

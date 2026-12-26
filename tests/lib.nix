@@ -271,6 +271,18 @@ in
   # (fishLogin, below; withFishLogin makes it a check).
   mkSandboxTest = sandboxTest;
 
+  # Marks a check as reading the whole repository tree (`lib.cleanSource`
+  # or a plain path of the repo root, e.g. tests/unit/repo.nix's
+  # formatting, pins.nix's pins, scaffold.nix's scaffold): its drvPath
+  # then changes on any file change anywhere in the repo, even a pure
+  # move. `.github/workflows/drv-proof.yml`'s allowlist (which checks a
+  # pure-move refactor may leave differing) is computed from this flag
+  # by tools/ci/drv-proof.sh's `list`, read off the very same per-check
+  # eval it already forces to get each check's drvPath (never a second
+  # pass over every check), so a new whole-tree check needs only
+  # `markWholeTree`, not a second, hand-typed list to keep in sync.
+  markWholeTree = drv: drv // { wholeTree = true; };
+
   # Checks, and the fish variant (<name>-fish) of the named ones:
   # withFishLogin [ "tool-status" ] { tool-status = mkSandboxTest { ... }; }
   withFishLogin =

@@ -26,15 +26,13 @@ let
   # apps behind the gateway, with the VPN and the status page (native apps
   # are routed by Kubernetes' gateway too).
   catalogNative = labs.catalog;
-  multi = twins (
-    lib.recursiveUpdate variants.no-kubernetes-multi { overrides.pihole.enable = true; }
-  );
+  multi = twins (lib.recursiveUpdate variants.no-kubernetes-multi { overrides.dns.enable = true; });
   multiNative = multi.native;
   # The same two machines with Blocky, natively and on Kubernetes.
   blocky = twins (
     lib.recursiveUpdate variants.no-kubernetes-multi {
       overrides = {
-        pihole.enable = true;
+        dns.enable = true;
         dns.provider = "blocky";
       };
     }
@@ -43,7 +41,7 @@ let
   adguard = twins (
     lib.recursiveUpdate variants.no-kubernetes-multi {
       overrides = {
-        pihole.enable = true;
+        dns.enable = true;
         dns.provider = "adguard";
       };
     }
@@ -53,22 +51,24 @@ let
   technitium = twins (
     lib.recursiveUpdate variants.no-kubernetes-multi {
       overrides = {
-        pihole.enable = true;
+        dns.enable = true;
         dns.provider = "technitium";
       };
     }
   );
   impls = coreDns.implementations;
 
-  # modules/core/dns/default.nix derives `providers` from providers/<p>/
-  # folders (builtins.readDir); modules/nixos/base/node.nix and
-  # modules/k8s/nixidy.nix derive their own native.nix/kubernetes.nix
-  # import lists the same way (readDir + lib.optional (pathExists ...)).
-  # `filesOf` is that same pattern, parameterised over the directory and
-  # the filename, so it can be checked against providers/ itself (every
-  # real folder) and against a fixture (a folder with only contract.nix)
-  # without ever risking a fake provider reaching the real one (and so
-  # dns.provider's enum, modules/vars/options.nix).
+  # modules/core/dns/default.nix derives `providers`, `nixosModules` and
+  # `kubernetesModules` from providers/<p>/ folders (builtins.readDir):
+  # modules/nixos/base/node.nix and modules/k8s/nixidy.nix each just
+  # import those two lists (one line, no provider listing of their own).
+  # `filesOf` is the same readDir + pathExists pattern, parameterised over
+  # the directory and the filename, so it can be checked against
+  # providers/ itself (every real folder, proving nixosModules/
+  # kubernetesModules really are everything there) and against a fixture
+  # (a folder with only contract.nix) without ever risking a fake
+  # provider reaching the real one (and so dns.provider's enum,
+  # modules/vars/options.nix).
   providersDir = ../../modules/core/dns/providers;
   providerFolders = lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir providersDir)
@@ -78,7 +78,15 @@ let
     lib.concatMap (
       p: lib.optional (builtins.pathExists (dir + "/${p}/${filename}")) (dir + "/${p}/${filename}")
     ) (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir)));
-  providerImportChecks = lib.concatMap (
+  providerImportChecks = [
+    (is (coreDns.nixosModules == filesOf providersDir "native.nix")
+      "modules/core/dns/default.nix's nixosModules is exactly providers/*/native.nix, in providers/'s own order"
+    )
+    (is (coreDns.kubernetesModules == filesOf providersDir "kubernetes.nix")
+      "modules/core/dns/default.nix's kubernetesModules is exactly providers/*/kubernetes.nix, in providers/'s own order"
+    )
+  ]
+  ++ lib.concatMap (
     p:
     [
       (is (coreDns.providers ? ${p})
@@ -86,14 +94,13 @@ let
       )
     ]
     ++ lib.optional (builtins.pathExists (providersDir + "/${p}/native.nix")) (
-      is (lib.elem (providersDir + "/${p}/native.nix") (
-        filesOf providersDir "native.nix"
-      )) "providers/${p}/native.nix: in the readDir-derived import list (modules/nixos/base/node.nix)"
+      is (lib.elem (providersDir + "/${p}/native.nix")
+        coreDns.nixosModules
+      ) "providers/${p}/native.nix: in nixosModules (modules/nixos/base/node.nix imports it from there)"
     )
     ++ lib.optional (builtins.pathExists (providersDir + "/${p}/kubernetes.nix")) (
-      is (lib.elem (providersDir + "/${p}/kubernetes.nix") (
-        filesOf providersDir "kubernetes.nix"
-      )) "providers/${p}/kubernetes.nix: in the readDir-derived import list (modules/k8s/nixidy.nix)"
+      is (lib.elem (providersDir + "/${p}/kubernetes.nix") coreDns.kubernetesModules)
+        "providers/${p}/kubernetes.nix: in kubernetesModules (modules/k8s/nixidy.nix imports it from there)"
     )
   ) providerFolders;
 
@@ -262,7 +269,7 @@ let
       bk = dnsOf blocky.kube;
       bn = dnsOf blocky.native;
       pk = dnsOf multi.kube;
-      gateway = blocky.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      inherit (blocky.kube.vars._nixlab.derived.ipPools) gateway;
       svc = proto: object blocky.kube blockyName "Service" "${blockyName}-dns-${proto}";
       secretOf = s: "${s.namespace}/${s.name}";
     in
@@ -341,7 +348,7 @@ let
               "udp"
               "tcp"
             ]
-      ) "Blocky on Kubernetes: DNS at the address Pi-hole's Service has (piholeIp), on the DNS port")
+      ) "Blocky on Kubernetes: DNS at the address Pi-hole's Service has (dns.address), on the DNS port")
       (is (
         object blocky.kube blockyName "DaemonSet" blockyName != null
         && !(hasApp blocky.kube pk.provider)
@@ -383,7 +390,7 @@ let
       ak = dnsOf adguard.kube;
       an = dnsOf adguard.native;
       pk = dnsOf multi.kube;
-      gateway = adguard.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      inherit (adguard.kube.vars._nixlab.derived.ipPools) gateway;
       svc = proto: object adguard.kube adguardName "Service" "${adguardName}-dns-${proto}";
       secretOf = s: "${s.namespace}/${s.name}";
     in
@@ -478,7 +485,7 @@ let
                 "tcp"
               ]
         )
-        "AdGuard Home on Kubernetes: DNS at the address Pi-hole's Service has (piholeIp), on the DNS port"
+        "AdGuard Home on Kubernetes: DNS at the address Pi-hole's Service has (dns.address), on the DNS port"
       )
       (is (
         object adguard.kube adguardName "Deployment" adguardName != null
@@ -550,7 +557,7 @@ let
       tk = dnsOf technitium.kube;
       tn = dnsOf technitium.native;
       pk = dnsOf multi.kube;
-      gateway = technitium.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      inherit (technitium.kube.vars._nixlab.derived.ipPools) gateway;
       svc = proto: object technitium.kube technitiumName "Service" "${technitiumName}-dns-${proto}";
       secretOf = s: "${s.namespace}/${s.name}";
       # The mapping itself, called directly with a made-up ad list (not
@@ -659,7 +666,7 @@ let
                 "tcp"
               ]
         )
-        "Technitium DNS Server on Kubernetes: DNS at the address Pi-hole's Service has (piholeIp), on the DNS port"
+        "Technitium DNS Server on Kubernetes: DNS at the address Pi-hole's Service has (dns.address), on the DNS port"
       )
       (is
         (
@@ -792,7 +799,7 @@ in
             }
           && map (b: b.id) d.blocklists == [ "stevenblack" ]
         )
-        "default lab (Kubernetes): Pi-hole at piholeIp, VPN clients use it, its own records only the VPN-only names (Longhorn's UI)"
+        "default lab (Kubernetes): Pi-hole at dns.address, VPN clients use it, its own records only the VPN-only names (Longhorn's UI)"
       )
       (is
         (

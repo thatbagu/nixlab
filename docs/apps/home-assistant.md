@@ -5,7 +5,7 @@
 
 Your smart home's dashboard and automations. Finish its own setup (the "owner" account, your home's location) from its web page on first visit: nixlab only runs it.
 
-[Homepage](https://www.home-assistant.io).
+[Homepage](https://www.home-assistant.io). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.home-assistant.enable = true;
@@ -45,3 +45,12 @@ apps.home-assistant.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `var-lib-hass` | `5Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `ghcr.io/home-assistant/home-assistant` | `var-lib-hass` | `/config` |
+| `docker.io/homeassistant/home-assistant` | `var-lib-hass` | `/config` |

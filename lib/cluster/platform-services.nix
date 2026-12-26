@@ -8,6 +8,15 @@
 # switch and namespace, the lab variants in tests/labs.nix named by `on`
 # and `off`) before changing an entry: a wrong one here is wrong in both
 # the docs and the test's `on`/`off` lab.
+#
+# title, description, homepage, icon: for the website's Apps page and
+# docs/catalog.md's "Built in" table (lib/build/catalog-site.nix), which
+# lists every entry here whose switch isn't null (always-on glue, not a
+# distinct "part": secrets, web-uis) and whose apps don't collide with a
+# provider contract's own key (dns's pihole/adguard/blocky/technitium,
+# gateway's traefik: already listed by core/dns's and core/gateway's own
+# providers, kind = "core" there too) - set on only the entries that pass
+# both, below.
 {
   services = {
     longhorn = {
@@ -18,8 +27,12 @@
       ];
       on = "default";
       off = "minimal";
-      switch = "longhorn.enable";
+      switch = "storage.enable";
       namespace = "longhorn";
+      title = "Longhorn";
+      description = "Replicated storage for every volume: a node dies, the volume is still there.";
+      homepage = "https://longhorn.io/";
+      icon = "longhorn";
     };
     metallb = {
       file = "modules/k8s/platform/core/metallb.nix";
@@ -31,6 +44,10 @@
       off = "minimal";
       switch = "metallb.enable";
       namespace = "metallb";
+      title = "MetalLB";
+      description = "Gives services (the gateway, Pi-hole, the VPN) a fixed LAN address, announced by L2.";
+      homepage = "https://metallb.io/";
+      icon = "metallb";
     };
     gateway = {
       file = "modules/k8s/platform/core/gateway.nix";
@@ -64,6 +81,10 @@
       off = "default";
       switch = "edge.enable";
       namespace = "gateway";
+      title = "Edge proxy";
+      description = "The edge proxy: SNI routing in front of the gateway, by raw TCP.";
+      homepage = "https://www.haproxy.org/";
+      icon = "haproxy";
     };
     backups = {
       file = "modules/k8s/platform/core/backups.nix";
@@ -72,6 +93,10 @@
       off = "default";
       switch = "backups.enable";
       namespace = "longhorn";
+      title = "Volume backups";
+      description = "Longhorn's volume backups, to S3 or NFS, nightly.";
+      homepage = "https://rclone.org/";
+      icon = "rclone";
     };
     app-backups = {
       file = "modules/k8s/platform/core/app-backups.nix";
@@ -86,6 +111,12 @@
       switch = "backups.apps.enable";
       # volsync in volsync-system, snapshot-controller in its own.
       namespace = null;
+      title = "Per-app backups";
+      description = "Each app's own volumes, with restic, to S3: what carries data between runtimes.";
+      homepage = "https://volsync.readthedocs.io/";
+      # No dedicated VolSync icon in homarr-labs/dashboard-icons:
+      # "backrest" (a restic web UI) stands in for the restic-based idea.
+      icon = "backrest";
     };
     monitoring = {
       file = "modules/k8s/platform/core/monitoring.nix";
@@ -94,6 +125,10 @@
       off = "default";
       switch = "monitoring.enable";
       namespace = "monitoring";
+      title = "Monitoring";
+      description = "Prometheus and Alertmanager on Kubernetes: the light flavor, or full (with Grafana).";
+      homepage = "https://grafana.com/";
+      icon = "grafana";
     };
     web-uis = {
       file = "modules/k8s/platform/core/web-uis.nix";
@@ -112,8 +147,8 @@
       on = "single-adguard-vm";
       off = "default";
       # modules/core/dns/providers/adguard/kubernetes.nix: `on =
-      # vars.layers.pihole && vars.dnsProvider == "adguard";`.
-      switch = "pihole.enable with dns.provider = \"adguard\"";
+      # vars.layers.dns && vars.dnsProvider == "adguard";`.
+      switch = "dns.enable with dns.provider = \"adguard\"";
       namespace = "adguard";
     };
     blocky = {
@@ -124,8 +159,8 @@
       on = "single-blocky-vm";
       off = "default";
       # modules/core/dns/providers/blocky/kubernetes.nix: `on =
-      # vars.layers.pihole && vars.dnsProvider == "blocky";`.
-      switch = "pihole.enable with dns.provider = \"blocky\"";
+      # vars.layers.dns && vars.dnsProvider == "blocky";`.
+      switch = "dns.enable with dns.provider = \"blocky\"";
       namespace = "dns";
     };
     technitium = {
@@ -136,8 +171,8 @@
       on = "single-technitium-vm";
       off = "default";
       # modules/core/dns/providers/technitium/kubernetes.nix: `on =
-      # vars.layers.pihole && vars.dnsProvider == "technitium";`.
-      switch = "pihole.enable with dns.provider = \"technitium\"";
+      # vars.layers.dns && vars.dnsProvider == "technitium";`.
+      switch = "dns.enable with dns.provider = \"technitium\"";
       namespace = "technitium";
     };
     ca-page = {
@@ -148,8 +183,15 @@
       # modules/vars/derived.nix webUiSpecs.ca: `on = d.layers.certManager
       # && !d.cloudflare;`, `cfg = config.certManager.caPage;` (the "sso"
       # lab variant turns it on: cloudflare.enable = false).
-      switch = "certManager.caPage.enable (only without cloudflare.enable)";
+      switch = "certManager.caPage.enable";
+      switchNote = "Only without cloudflare.enable.";
       namespace = "ca";
+      title = "Internal CA";
+      description = "Downloads the internal CA's certificate, when it's in use.";
+      homepage = "https://cert-manager.io/docs/configuration/selfsigned/";
+      # Representative only (nixlab's internal CA is cert-manager's own
+      # self-signed issuer, not step-ca): no dedicated icon for that.
+      icon = "step-ca";
     };
     cert-manager = {
       file = "modules/core/tls/cert-manager.nix";
@@ -161,6 +203,10 @@
       off = "minimal";
       switch = "certManager.enable";
       namespace = "dns";
+      title = "cert-manager";
+      description = "Certificates for every route: Let's Encrypt (DNS-01), or the internal CA.";
+      homepage = "https://cert-manager.io/";
+      icon = "cert-manager";
     };
     ddns = {
       file = "modules/core/dns/records/ddns.nix";
@@ -169,8 +215,13 @@
       off = "no-cloudflare";
       # modules/vars/derived.nix: `d.ddns.enable = d.cloudflare &&
       # config.cloudflare.ddns.enable;`.
-      switch = "cloudflare.enable && cloudflare.ddns.enable";
+      switch = "cloudflare.ddns.enable";
+      switchNote = "Needs cloudflare.enable too.";
       namespace = "dns";
+      title = "Dynamic DNS";
+      description = "Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint.";
+      homepage = "https://www.cloudflare.com/";
+      icon = "cloudflare";
     };
     externaldns = {
       file = "modules/core/dns/records/externaldns.nix";
@@ -181,17 +232,24 @@
       on = "default";
       off = "minimal";
       # Two instances, each with its own switch (modules/core/dns/records/
-      # externaldns.nix): pihole.enable with Pi-hole as the lab's DNS for
+      # externaldns.nix): dns.enable with Pi-hole as the lab's DNS for
       # the Pi-hole one, cloudflare.enable for the Cloudflare one.
-      switch = "pihole.enable with dns.provider = \"pihole\" (to Pi-hole), cloudflare.enable (to Cloudflare)";
+      switch = "dns.enable";
+      switchNote = "Records go to Pi-hole with dns.provider = \"pihole\", and to Cloudflare with cloudflare.enable.";
       namespace = "dns";
+      title = "ExternalDNS";
+      description = "Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway.";
+      homepage = "https://github.com/kubernetes-sigs/external-dns";
+      # No dedicated ExternalDNS icon in homarr-labs/dashboard-icons:
+      # "kubernetes" stands in (it's a Kubernetes controller).
+      icon = "kubernetes";
     };
     pihole = {
       file = "modules/core/dns/providers/pihole/kubernetes.nix";
       apps = [ "pihole" ];
       on = "default";
       off = "minimal";
-      switch = "pihole.enable with dns.provider = \"pihole\" (the default)";
+      switch = "dns.enable with dns.provider = \"pihole\" (the default)";
       namespace = "pihole";
     };
     vpn = {
@@ -201,6 +259,10 @@
       off = "minimal";
       switch = "vpn.enable";
       namespace = "wireguard";
+      title = "VPN";
+      description = "WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex.";
+      homepage = "https://www.wireguard.com/";
+      icon = "wireguard";
     };
   };
 }

@@ -11,6 +11,17 @@
 
 let
   port = 2283;
+  # nixpkgs' own services.immich leaves "immich" a dynamically-allocated
+  # system user (no entry in nixos/modules/misc/ids.nix, unlike e.g.
+  # home-assistant's "hass"): fine for a host that keeps its own
+  # /var/lib/nixos/uid-map, but the NixOS image (the default Kubernetes
+  # side, lib/catalog/oci.nix) has no such state to persist it across a
+  # rebuild or even a restart, so nothing can rely on it staying the same
+  # uid from one boot to the next. Pinned here instead (native.nixos
+  # below), the same reasoning nixpkgs' own ids.nix already applies to
+  # services it can't leave dynamic, so `library`'s owner.kubernetes
+  # always matches whoever restored data is handed to.
+  immichUid = 10000;
   # Its release, read from the pinned server image's own tag ("v<version>":
   # immich-app/immich's docker tag convention). `nix run .#fix` moves this
   # pin with nixpkgs' immich (version.follows below); Renovate doesn't.
@@ -44,13 +55,26 @@ let
 
   # Its data: photos and videos, large and backed up. Natively
   # /var/lib/immich (the module's StateDirectory, also its mediaLocation
-  # default); the chart has no way to make this volume itself ("library"
-  # in its own values: catalog/handover/immich.nix gives it nixlab's
-  # claim directly).
+  # default); as a NixOS image (the default Kubernetes side), the same
+  # local path either way, like modelCache's and database's below. Only
+  # its (opt-in) chart has no way to make this volume itself ("library" in
+  # its own values, at /data: catalog/handover/immich.nix gives it
+  # nixlab's claim directly) - found testing the generic VM test's own
+  # runtime switch, the first one to ever put this entry's Kubernetes side
+  # through it: hard-coded to /data regardless, it left the claim its data
+  # was actually restored into unmounted where the NixOS image's own
+  # mediaLocation (/var/lib/immich) looks for it, which stayed empty.
   library = app: {
     size = app.librarySize;
     native = "/var/lib/immich";
-    kubernetes = "/data";
+    kubernetes = if (app.kubernetesSide or "nixosImage") == "chart" then "/data" else "/var/lib/immich";
+    # The NixOS image's own "immich" (immichUid above, pinned so this
+    # always matches it): without it, the takeover's restore leaves the
+    # library owned by whoever ran it (the retire/takeover job, not
+    # immich), and the server can't read back its own marker files under
+    # it ("Failed to read (.../.immich): EACCES" - found testing the
+    # generic VM test's runtime switch).
+    owner.kubernetes = "${toString immichUid}:${toString immichUid}";
   };
   # Its machine-learning half's model cache: rebuilt from the internet if
   # it's lost, so kept but not backed up. As a NixOS image (the default
@@ -103,7 +127,13 @@ let
         -d "$(jq -n --arg e ${lib.escapeShellArg adminEmail} --arg n ${lib.escapeShellArg adminName} --arg p "$(cat ${passwordFile})" '{email:$e,name:$n,password:$p}')")
       if [ "$code" = 201 ]; then
         echo "immich admin: made the account ${adminEmail}"
-      elif [ "$code" = 400 ] && grep -q 'already has an admin' /tmp/immich-admin.json; then
+      # Immich 4 (server/src/services/base.service.ts, requireSetupAvailable,
+      # gated in front of the route itself now: server/src/middleware/
+      # auth.guard.ts's `setup: true`) renamed this message; v3's was "The
+      # server already has an admin" (server/src/services/auth.service.ts).
+      # Still the same underlying state either way (SystemMetadataKey.Setup),
+      # so still HTTP 400 regardless of which admin (or none) the body names.
+      elif [ "$code" = 400 ] && grep -q 'Admin setup is not available' /tmp/immich-admin.json; then
         : # an admin account is there already
       else
         echo "immich admin: its setup didn't take (HTTP $code): $(cat /tmp/immich-admin.json)" >&2
@@ -149,6 +179,10 @@ in
       "/auth/login"
       "/user-settings"
     ];
+    # Full runtime switching: native + Kubernetes (its NixOS image by
+    # default, its chart opt-in below), handover and parity, both below
+    # (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # Its Kubernetes side is opt-in (apps.immich.kubernetesSide = "chart",
     # below): a NixOS image stays the default and the fallback
     # (apps.immich.nixosImage) because the chart's database can't be
@@ -161,19 +195,19 @@ in
   # The admin account's password: generated (the Secret
   # immich-admin-account, the value immich_admin_account_password).
   secrets.admin-account.password.generate = 24;
-  # tests/generate/catalog.nix's own generic VM test would pack this
-  # entry into its own bucket (its declared volumes alone, mostly
-  # librarySize below, are over its default capacity) and give that
-  # bucket's VM the most a runner can spare, capacityMi (its own memory
-  # minus what it keeps for the host running the test): still too little
-  # for PostgreSQL, Redis, the server and machine-learning all in one
-  # NixOS-image pod, on top of the rest of the cluster (seen in CI: that
-  # bucket alone either crashed outright or starved the runner it ran
-  # on for the better part of an hour before failing). Its own VM test
-  # instead (tests/vm/catalog-immich.nix): up through the gateway, and
-  # again after a restart, plus what it never does for any entry: an
-  # authenticated API call.
-  tests.vmGeneric = false;
+  # tests/generate/catalog.nix's own generic VM test packs entries by what
+  # they declare needing (tests.resources), never by their volumes
+  # (librarySize below, ~100Gi, is disk, not memory): PostgreSQL, Redis,
+  # the server and machine-learning, all in one NixOS-image pod, want more
+  # than a shared bucket's share, so its own declared need alone (over half
+  # a bucket's whole capacity) already puts it in a bucket of its own,
+  # with nothing else to starve or be starved by. Still covered by its own
+  # VM test too (tests/vm/catalog-immich.nix): what the generic one never
+  # does for any entry, an authenticated API call.
+  tests.resources = {
+    memoryMi = 8192;
+    cores = 2;
+  };
   settings = {
     librarySize = lib.mkOption {
       type = lib.types.str;
@@ -245,6 +279,27 @@ in
         sso = app.sso or null;
       in
       lib.mkIf cfg.enable {
+        # Pinned (immichUid above): the NixOS image rebuilds this user
+        # fresh every time, with nothing persisted to keep nixpkgs' own
+        # dynamic allocation the same uid twice running. Behind the same
+        # `cfg.enable` as nixpkgs' own `users.users.immich` (services'
+        # own module, mkIf cfg.enable): unconditional, it outlived
+        # services.immich.enable = false (the generic VM test's runtime
+        # switch forces every member off on the system it's building for
+        # the other side), leaving `users.users.immich` with only a uid
+        # and neither isSystemUser nor a group - nixpkgs' own assertions
+        # caught it ("Exactly one of ... isSystemUser and ... isNormalUser
+        # must be set").
+        users.users.immich.uid = immichUid;
+        users.groups.immich.gid = immichUid;
+        # ProtectHome (the module's own commonServiceConfig) leaves this
+        # service no real $HOME (systemd's own placeholder for one,
+        # /var/empty, is read-only): gunicorn (machine-learning's own
+        # server) writes a control socket under $HOME/.gunicorn now, which
+        # failed there ("Operation not permitted"). /var/cache/immich is
+        # already this service's own writable directory (CacheDirectory,
+        # XDG_CACHE_HOME above it).
+        systemd.services.immich-machine-learning.environment.HOME = "/var/cache/immich";
         systemd.services.immich-admin = {
           description = "Make Immich's admin account, and its single sign-on";
           after = [ "immich-server.service" ];
@@ -440,4 +495,13 @@ in
             "gateway";
       };
   };
+  # ghcr.io/immich-app/immich-server's own layout (library above, at /data
+  # when its chart is picked: the same path its chart's own
+  # existingClaim takes, catalog/handover/immich.nix) needs no override;
+  # no other maintained distribution of it exists. Its database
+  # (PostgreSQL with the VectorChord extension) is a server, not a plain
+  # file, kept local on both sides (database above): import.database isn't
+  # declared yet (no load path exists for it: catalog/handover/immich.nix's
+  # own move.enable = false says the same about a runtime switch to its
+  # chart, for the same reason).
 }

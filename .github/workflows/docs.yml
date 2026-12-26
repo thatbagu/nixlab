@@ -14,8 +14,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: "pages"
@@ -41,11 +39,13 @@ jobs:
 
       # The landing pages at the root, the docs under docs/, the version
       # badge and links from the latest release the ref contains (the tag
-      # itself for a release; for a branch, the release it's built on), and
-      # the docs' old addresses sending you on (tools/ci/build-site.sh).
+      # itself for a release; for a branch, the release it's built on), the
+      # About page's facts (its own history, and ".." - the first checkout,
+      # main - for how recently anything last changed), and the docs' old
+      # addresses sending you on (tools/ci/build-site.sh).
       - name: Build the site
         working-directory: release
-        run: bash ../tools/ci/build-site.sh "$RUNNER_TEMP/site" "$(git describe --tags --abbrev=0 --match 'v*')"
+        run: bash ../tools/ci/build-site.sh "$RUNNER_TEMP/site" "$(git describe --tags --abbrev=0 --match 'v*')" ..
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
@@ -55,6 +55,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # To publish the build job's artifact to GitHub Pages.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

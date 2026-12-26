@@ -61,6 +61,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
 <a id="apps.<name>.vpnGroups"></a>
 - **`apps.<name>.vpnGroups`**: With exposure = "vpn": only the users of these VPN groups (wireguardUsers.&lt;name&gt;.group) get in, everyone else gets 403. Default: every VPN user.
   <br>*null or (list of string)*, default `null`
+<a id="apps.audiobookshelf"></a>
+- **`apps.audiobookshelf`**: audiobookshelf from the catalog: its own settings.
 <a id="apps.forgejo"></a>
 - **`apps.forgejo`**: forgejo from the catalog: its own settings.
 <a id="apps.forgejo.mirrors"></a>
@@ -78,6 +80,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*string*, default `"100Gi"`
 <a id="apps.jellyfin"></a>
 - **`apps.jellyfin`**: jellyfin from the catalog: its own settings.
+<a id="apps.navidrome"></a>
+- **`apps.navidrome`**: navidrome from the catalog: its own settings.
 <a id="apps.nextcloud"></a>
 - **`apps.nextcloud`**: nextcloud from the catalog: its own settings.
 <a id="apps.nextcloud.dataSize"></a>

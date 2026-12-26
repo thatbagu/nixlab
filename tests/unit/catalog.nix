@@ -31,6 +31,11 @@ in
         inherit lib;
         inherit (nixlabDeps) handover interfaces;
       };
+      c =
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        }).catalog;
     in
     expect "catalog" [
       (is (
@@ -119,6 +124,50 @@ in
         ) (lib.attrValues entries))
         "every catalog entry says what it is and how to check it: a complete NixOS form, or a module that says it's Kubernetes only"
       )
+      # Catalog tiers (docs/catalog-entries.md, "Catalog tiers"): every
+      # nixlab entry says its tier, and a "popular" one really has what
+      # that needs (c.tierErrors, derived from the entry's own data, not a
+      # list of app names); today's popular apps (full runtime switching
+      # already) and the two platform-routed proxies (one form, standard).
+      (is (lib.all (n: c.tierErrors n == [ ]) (lib.attrNames c.nixlabEntries))
+        "every nixlab catalog entry's tier is valid, and meets what it needs: ${builtins.toJSON (lib.concatMap c.tierErrors (lib.attrNames c.nixlabEntries))}"
+      )
+      # The import contract (lib/catalog/import.nix): every nixlab entry's
+      # own `import` is well-formed, whichever tier.
+      (is (lib.all (n: c.importErrors n == [ ]) (lib.attrNames c.nixlabEntries))
+        "every nixlab catalog entry's import section is well-formed: ${builtins.toJSON (lib.concatMap c.importErrors (lib.attrNames c.nixlabEntries))}"
+      )
+      (is
+        (
+          lib.all (n: c.nixlabEntries.${n}.meta.tier == "popular") [
+            "forgejo"
+            "jellyfin"
+            "nextcloud"
+            "uptime-kuma"
+            "vaultwarden"
+            "immich"
+            "home-assistant"
+            "navidrome"
+            "audiobookshelf"
+          ]
+          && lib.all (n: c.nixlabEntries.${n}.meta.tier == "standard") [
+            "signal-proxy"
+            "telegram-proxy"
+          ]
+        )
+        "today's apps with full runtime switching already are popular, the platform-routed proxies (one form only) are standard"
+      )
+      (is (
+        let
+          withTier =
+            (import ../../lib {
+              inherit lib;
+              extraCatalog = ../catalog;
+              inherit (nixlabDeps) handover interfaces;
+            }).catalog;
+        in
+        withTier.entries.whoami.meta.tier == "standard"
+      ) "an extraCatalog entry without meta.tier defaults to \"standard\"")
       (is (lib.all (
         e:
         !(e ? native)
@@ -198,7 +247,7 @@ in
           refusedWith {
             apps.forgejo = {
               enable = true;
-              mirrors = "https://github.com/thatbagu/nixlab";
+              mirrors = "https://github.com/nixlab-sh/nixlab";
             };
           }
           && refusedWith { apps.vaultwarden.nixos.services.vaultwarden.config.SMTP_HOST = "x"; }
@@ -336,7 +385,7 @@ in
                 UPTIME_KUMA_DB_TYPE = "sqlite";
                 # The version moves with every image bump (version.follows = "image"):
                 # the generic check below already compares both sides.
-                version = checked.uptime-kuma.kubernetes.version;
+                inherit (checked.uptime-kuma.kubernetes) version;
                 listen = "0.0.0.0";
                 dataDir = "/app/data";
                 adminSetup = "closed";
@@ -512,14 +561,14 @@ in
       (is (
         lib.all (n: plan ? ${n} && plan.${n}.follows == "nixpkgs") [
           "forgejo"
+          "jellyfin"
           "nextcloud"
           "vaultwarden"
         ]
         && lib.all (n: plan ? ${n} && plan.${n}.follows == "image") [
-          "jellyfin"
           "uptime-kuma"
         ]
-      ) "Forgejo, Nextcloud and Vaultwarden follow nixpkgs; Jellyfin and Uptime Kuma their image")
+      ) "Forgejo, Jellyfin, Nextcloud and Vaultwarden follow nixpkgs; Uptime Kuma its image")
       (is (lib.all (p: p.follows != "nixpkgs" || p.packageVersion != null) (
         lib.attrValues plan
       )) "each nixpkgs follower's package is in nixpkgs")
@@ -740,9 +789,22 @@ in
               );
             in
             if redis == null || saves != [ ] then [ ] else map (d: real "/var/lib/${d}") dirs;
+          # Not data either: nginx's own StateDirectory (its module gives
+          # it one now, for its temp and cache directories - never the
+          # app's own data, whichever app put nginx in front of itself).
+          nginxNotData =
+            let
+              nginx = services.nginx or null;
+              dirs = lib.concatMap (v: lib.filter (d: d != "") (lib.splitString " " v)) (
+                lib.toList (nginx.serviceConfig.StateDirectory or [ ])
+              );
+            in
+            if nginx == null then [ ] else map (d: real "/var/lib/${d}") dirs;
         in
         {
-          outside = lib.filter (p: !(inside p) && !(lib.elem p redisNotData)) used;
+          outside = lib.filter (
+            p: !(inside p) && !(lib.elem p redisNotData) && !(lib.elem p nginxNotData)
+          ) used;
           unkept = lib.filter (d: !(lib.elem d kept)) declared;
           inherit used;
         };

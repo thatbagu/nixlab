@@ -9,6 +9,12 @@
 
 {
   title = "Dex";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix). No dedicated Dex icon in homarr-labs/
+  # dashboard-icons: "kubernetes" stands in (Dex is Kubernetes only).
+  description = "Zero-click single sign-on over the VPN: vouches for a connected VPN user by address, no password of its own.";
+  homepage = "https://dexidp.io/";
+  icon = "kubernetes";
   capabilities = {
     native = false;
     mfa = false;

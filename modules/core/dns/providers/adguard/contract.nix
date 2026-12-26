@@ -11,7 +11,7 @@
 #               stats, is a volume) and its ConfigMap, copied into a
 #               writable volume at start by an init container, which also
 #               hashes its admin password into it (kubernetes.nix)
-#   native      nixpkgs' services.adguardhome on pihole.node
+#   native      nixpkgs' services.adguardhome on dns.node
 #               (native.nix)
 # `settings` is its config (https://github.com/AdguardTeam/AdGuardHome/
 # wiki/Configuration), the same on both (but where the lists come from, and
@@ -25,6 +25,12 @@
 
 rec {
   title = "AdGuard Home";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix), like Pi-hole's above.
+  description = "Network-wide DNS and ad blocking with a web UI and query log, declarative (every setting from the render).";
+  homepage = "https://adguard.com/en/adguard-home/overview.html";
+  # homarr-labs/dashboard-icons' svg/adguard-home.svg (pins/default.nix icons).
+  icon = "adguard-home";
   # (No Helm chart, no overrides.<app> of its own.)
   overrides = [ ];
   # dns.dnssec maps to AdGuard Home's own dns.enable_dnssec (`settings`

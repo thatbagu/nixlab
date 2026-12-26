@@ -111,7 +111,7 @@ let
   monitored.monitoring.enable = true;
   ciliumGateway = {
     network.stack = "cilium";
-    ingress.implementation = "cilium";
+    gateway.implementation = "cilium";
     nodes.tmaster.address = "192.168.1.10";
     lanGatewayIp = "192.168.1.195";
   };

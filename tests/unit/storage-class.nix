@@ -1,4 +1,4 @@
-# A volume whose storage class the render changes (longhorn.enable turned
+# A volume whose storage class the render changes (storage.enable turned
 # on or off): Kubernetes can't change a bound claim's class, so its app
 # can't sync. The masters' nixlab-changed-storage-classes says so, with how
 # to move it, in the journal and as a metric (VolumeStorageClassChanged);

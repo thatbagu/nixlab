@@ -182,6 +182,10 @@ in
     # side is proven in real use. A runtime switch between the native
     # side and the chart carries its data, converted (handover below).
     kubernetesOptIn = true;
+    # Full runtime switching: native + Kubernetes (its NixOS image by
+    # default, its chart opt-in above), handover and parity, both below
+    # (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # Single sign-on (sso.enable): "Log in with VPN" on the login page
     # (user_oidc, set up by nextcloud-sso). With and without index.php:
     # Nextcloud links either way.
@@ -191,6 +195,10 @@ in
     dbRestore = {
       dumps = dumpsDir;
       request = "${dumpsDir}/restore";
+      # The exact name nextcloud-restore (below) looks for in `dumps`:
+      # nixlab import data (tools/data/import.nix) copies --db-dump there
+      # under this name, whatever the source file was itself called.
+      inherit dumpFile;
       # Natively, the units stopped then started for it (on Kubernetes the
       # pod restarts): the restore runs before Nextcloud's setup.
       native = {
@@ -216,6 +224,15 @@ in
   # The admin account's password: generated (the Secret nextcloud-admin-account,
   # the value nextcloud_admin_account_password), its file app.secretFiles.admin-account.password.
   secrets.admin-account.password.generate = 24;
+  # Apache, PHP-FPM, PostgreSQL and Redis, all inside the one NixOS-image
+  # pod the generic VM test's default runs (kubernetesOptIn above): over
+  # half a bucket's whole capacity on its own, so it always gets one
+  # (tests/generate/catalog.nix), never shared with (or guessed at from)
+  # its own volumes below, which are disk, not memory.
+  tests.resources = {
+    memoryMi = 8192;
+    cores = 2;
+  };
   settings = {
     dataSize = lib.mkOption {
       type = lib.types.str;
@@ -320,9 +337,6 @@ in
           configureRedis = true;
           config = {
             dbtype = "pgsql";
-            adminuser = "admin";
-            # The generated secret (secrets.admin-account.password), where it runs.
-            adminpassFile = app.secretFiles.admin-account.password;
           };
           settings = {
             overwriteprotocol = "https";
@@ -367,6 +381,13 @@ in
         cfg = config.services.nextcloud;
         sso = app.sso or null;
         occ = lib.getExe cfg.occ;
+        # The module's installer no longer creates an admin user
+        # (maintenance:install always passes --disable-admin-user, the
+        # replacement nixpkgs gives for the removed config.adminuser /
+        # config.adminpassFile): nextcloud-admin-password below creates it
+        # itself, once, from the generated secret.
+        adminUser = "admin";
+        adminPasswordFile = app.secretFiles.admin-account.password;
         pg = config.services.postgresql.package;
         db' = cfg.config.dbname;
         php = lib.getExe config.services.phpfpm.pools.nextcloud.phpPackage;
@@ -431,17 +452,20 @@ in
           ))
         ];
 
-        # The admin password is the secret's (adminpassFile), which setup
-        # only reads when it installs Nextcloud: at every start after it,
-        # an admin password that isn't the secret's (an install from
-        # before, which made its own; a restored dump; a new value) is set
-        # to it, so `nixlab secrets get nextcloud_admin_account_password` is always
-        # the one. Checked with Nextcloud's own user manager (no login
-        # attempt logged); a check that can't run sets it anyway. The
-        # password is never on a command line or in the journal. Again
-        # when PHP-FPM restarts (natively, a new value restarts it).
+        # The install no longer makes an admin user at all
+        # (maintenance:install always passes --disable-admin-user now), so
+        # this creates it once and then keeps its password the secret's
+        # (adminPasswordFile): at every start, an admin that isn't there
+        # yet is added (and put in the admin group); one whose password
+        # isn't the secret's (an install from before with its own; a
+        # restored dump; a new value) is set to it, so `nixlab secrets get
+        # nextcloud_admin_account_password` is always the one. Checked
+        # with Nextcloud's own user manager (no login attempt logged); a
+        # check that can't run sets it anyway. The password is never on a
+        # command line or in the journal. Again when PHP-FPM restarts
+        # (natively, a new value restarts it).
         systemd.services.nextcloud-admin-password = {
-          description = "Keep Nextcloud's admin password the secret's";
+          description = "Keep Nextcloud's admin account the secret's";
           after = [ "nextcloud-setup.service" ];
           requires = [ "nextcloud-setup.service" ];
           before = [ "phpfpm-nextcloud.service" ];
@@ -452,14 +476,15 @@ in
             RemainAfterExit = true;
             User = "nextcloud";
             Group = "nextcloud";
-            LoadCredential = "admin-password:${cfg.config.adminpassFile}";
+            LoadCredential = "admin-password:${adminPasswordFile}";
           };
           script =
             let
-              user = cfg.config.adminuser;
+              user = adminUser;
               php = lib.getExe config.services.phpfpm.pools.nextcloud.phpPackage;
               webroot = config.services.nginx.virtualHosts.${cfg.hostName}.root;
-              # Exits 0 when it's the password, 1 when it isn't.
+              # Exits 0 when it's the password, 1 when it isn't (and 1 when
+              # the user doesn't exist yet: checkPassword then returns false).
               check = pkgs.writeText "nextcloud-admin-password-check.php" ''
                 <?php
                 require_once getcwd() . '/lib/base.php';
@@ -473,7 +498,12 @@ in
             in
             ''
               set -u
-              if (cd ${webroot} && NEXTCLOUD_CONFIG_DIR=${cfg.datadir}/config ${php} -f ${check}) >/dev/null 2>&1; then
+              if ! ${occ} user:info ${lib.escapeShellArg user} >/dev/null 2>&1; then
+                echo "Creating the admin user (${user}) with the secret's password"
+                OC_PASS="$(<"$CREDENTIALS_DIRECTORY/admin-password")" USER=nextcloud \
+                  ${occ} user:add --password-from-env --display-name=${lib.escapeShellArg user} ${lib.escapeShellArg user}
+                ${occ} group:adduser admin ${lib.escapeShellArg user}
+              elif (cd ${webroot} && NEXTCLOUD_CONFIG_DIR=${cfg.datadir}/config ${php} -f ${check}) >/dev/null 2>&1; then
                 echo "The admin password is the secret's"
               else
                 echo "Setting the admin password to the secret's (nextcloud_admin_account_password)"
@@ -1394,5 +1424,36 @@ in
           else
             "gateway";
       };
+  };
+  # The official library/nextcloud image's own layout (chartDir above,
+  # mounted whole: the same single volume a Docker Compose setup typically
+  # binds there too) needs no override. Other distributions (the Nextcloud
+  # AIO appliance, linuxserver.io's own image) lay files out differently
+  # enough that getting it wrong would silently corrupt an install: left
+  # out until that's researched properly, rather than guessed at. Its
+  # database is PostgreSQL, a server, not a plain file: meta.dbRestore
+  # above is its load path (nextcloud-restore). After an import, the same
+  # step a runtime switch takes once its data is in place (nextcloud-
+  # restored, native and its NixOS image; the "ops" sidecar, its chart):
+  # maintenance mode off, a new data fingerprint, its files rescanned
+  # (their paths may be new to this install) and its repair.
+  import = {
+    database = "postgres";
+    # Run as root (nixlab import data, natively or in its NixOS image):
+    # nextcloud-occ itself only drops to Nextcloud's own user when it's
+    # run as root in a container (native.extra's wrapper above); dropping
+    # it here instead works the same on both (occAs, native.extra).
+    after =
+      lib.concatMapStringsSep " && "
+        (
+          cmd:
+          "setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=${nativeDir} nextcloud-occ ${cmd}"
+        )
+        [
+          "maintenance:mode --off"
+          "maintenance:data-fingerprint"
+          "files:scan --all"
+          "maintenance:repair"
+        ];
   };
 }

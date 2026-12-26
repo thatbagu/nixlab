@@ -25,9 +25,9 @@
 let
   lab = mkVmLab variants.single-technitium-vm;
   inherit (lab.vars._nixlab) derived;
-  # The DNS address (piholeIp: on one machine, the node's).
-  server = derived.ipPools.pihole;
-  gateway = derived.ipPools.nginxExternal;
+  # The DNS address (dns.address: on one machine, the node's).
+  server = derived.ipPools.dns;
+  inherit (derived.ipPools) gateway;
   host = "whoami.${derived.domain}";
   dig = name: "dig +short +time=2 +tries=1 @${server} ${name} A";
   # Technitium's namespace, objects and app (named after it).

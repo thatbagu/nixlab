@@ -1,4 +1,4 @@
-# Longhorn's gated sync (longhorn.autoUpdate, docs/services.md "Longhorn
+# Longhorn's gated sync (storage.longhorn.autoUpdate, docs/services.md "Longhorn
 # upgrades"): on the primary master, every 10 minutes, nixlab-longhorn-update
 # (longhorn-update-tool.nix) applies a new Longhorn render when it's a safe
 # step. On the host, with the admin kubeconfig the master's bootstrap already
@@ -23,8 +23,8 @@ let
   here =
     config.modules.k8s.enable
     && engine != null
-    && derived.layers.longhorn
-    && userVars.longhorn.autoUpdate
+    && derived.layers.storage
+    && userVars.storage.longhorn.autoUpdate
     && primary != null
     && primary.hostname == hostname;
   stateDir = "/var/lib/nixlab-longhorn-update";
@@ -59,6 +59,6 @@ in
       };
     };
     # The last render it tried, and how that went.
-    environment.persistence."/persist".directories = [ stateDir ];
+    nixlab.persist.directories.${stateDir} = { };
   };
 }

@@ -55,13 +55,13 @@ let
   # setting (<service>.node, by key or hostname), else the first master.
   coreServices = [
     "gateway"
-    "pihole"
+    "dns"
     "vpn"
     "monitoring"
   ];
   coreOn = {
     gateway = true;
-    pihole = config.pihole.enable;
+    dns = config.dns.enable;
     vpn = config.vpn.enable;
     monitoring = config.monitoring.enable;
   };
@@ -77,9 +77,9 @@ let
   theSingleNode = if d.single && builtins.length nodes == 1 then builtins.head nodes else null;
 
   # nixlab's VPN groups, which vpn.groups changes and adds to. A peer outside
-  # admin reaches only its group's allowedNetworks (plus Pi-hole and the VPN
-  # proxy): family the LAN, friends and guests apps through the VPN proxy.
-  # admin is never restricted (its allowedNetworks isn't used).
+  # admin reaches only its group's allowedNetworks (plus the DNS server and
+  # the VPN proxy): family the LAN, friends and guests apps through the VPN
+  # proxy. admin is never restricted (its allowedNetworks isn't used).
   defaultGroups = {
     admin.allowedNetworks = [ "0.0.0.0/0" ];
     family.allowedNetworks = [ config.lan.subnet ];
@@ -142,7 +142,7 @@ let
     ]
     ++ map (n: check n.master "nodes.${n.hostname}: clusterInit = true needs master = true") inits;
 
-  # Where the core services run, natively (gateway.node, pihole.node,
+  # Where the core services run, natively (gateway.node, dns.node,
   # vpn.node, monitoring.node): one of your nodes, with the fixed address
   # the LAN reaches it at where something points there.
   coreChecks =
@@ -165,15 +165,15 @@ let
     ) named
     ++ lib.optionals (!d.kube) (
       lib.optional (config.gateway.node != null) (
-        addressCheck "gateway" "your router forwards 80 and 443 there, and Pi-hole points every app's name there"
+        addressCheck "gateway" "your router forwards 80 and 443 there, and the DNS server points every app's name there"
       )
       ++ lib.optional (config.vpn.enable && config.vpn.node != null) (
         addressCheck "vpn" "your router forwards WireGuard's port (UDP 51820) there"
       )
-      # Pi-hole on the first master with the gateway is the check above.
-      ++ lib.optional (
-        config.pihole.enable && (config.pihole.node != null || config.gateway.node != null)
-      ) (addressCheck "pihole" "your devices (and VPN clients) use it as their DNS server")
+      # The DNS server on the first master with the gateway is the check above.
+      ++ lib.optional (config.dns.enable && (config.dns.node != null || config.gateway.node != null)) (
+        addressCheck "dns" "your devices (and VPN clients) use it as their DNS server"
+      )
     );
 
   # Backups: Longhorn's target, and where per-app backups go.
@@ -243,7 +243,7 @@ let
     );
 
   # The platform's web UIs (webUis): each one's level and login, from its
-  # settings (gitops.ui, longhorn.ui, ...; certManager.caPage).
+  # settings (gitops.ui, storage.longhorn.ui, ...; certManager.caPage).
   #   on               whether what it shows runs
   #   unauthenticated  it has no login of its own: nixlab's login with
   #                    single sign-on, otherwise only the admin group over
@@ -258,9 +258,9 @@ let
       groups = [ "admin" ];
     };
     longhorn = {
-      on = d.layers.longhorn;
-      setting = "longhorn.ui";
-      cfg = config.longhorn.ui;
+      on = d.layers.storage;
+      setting = "storage.longhorn.ui";
+      cfg = config.storage.longhorn.ui;
       unauthenticated = true;
       groups = [ "admin" ];
     };
@@ -301,7 +301,7 @@ let
   # The login works with single sign-on (Dex), behind Traefik (a forward-auth
   # middleware) with HTTPS (its cookie is Secure).
   loginAvailable =
-    d.features.sso && d.layers.ingress && d.layers.certManager && d.ingressImplementation == "traefik";
+    d.features.sso && d.layers.ingress && d.layers.certManager && d.gatewayImplementation == "traefik";
   webUiOf =
     name: s:
     let
@@ -315,7 +315,7 @@ let
       lanOk =
         d.layers.ingress
         && !config.tunnel.enable
-        && !(d.ingressImplementation == "cilium" && (d.single || d.ipPools.lanGateway == null));
+        && !(d.gatewayImplementation == "cilium" && (d.single || d.ipPools.lanGateway == null));
       fallback = if d.layers.vpn && d.layers.certManager then "vpn" else "none";
       exposure =
         if !(s.on && cfg.enable) then
@@ -371,8 +371,8 @@ let
           (check (
             !asked || d.features.sso
           ) "${s.setting}.login needs single sign-on (sso.enable = true): the login is Dex's")
-          (check (!asked || d.ingressImplementation == "traefik")
-            "${s.setting}.login needs ingress.implementation = \"traefik\" (the login is a Traefik middleware): with Cilium's gateway, use exposure = \"vpn\""
+          (check (!asked || d.gatewayImplementation == "traefik")
+            "${s.setting}.login needs gateway.implementation = \"traefik\" (the login is a Traefik middleware): with Cilium's gateway, use exposure = \"vpn\""
           )
           (check (!asked || d.exposure.routed ui.exposure)
             "${s.setting}.login is for exposure \"lan\" or \"public\" (it's ${builtins.toJSON ui.exposure}): the VPN already lets in only its users"

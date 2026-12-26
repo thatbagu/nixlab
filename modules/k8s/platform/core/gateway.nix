@@ -1,5 +1,5 @@
 # The gateway (vars.nix ingress.enable): Traefik (or Cilium's gateway,
-# ingress.implementation), configured through the Kubernetes Gateway API.
+# gateway.implementation), configured through the Kubernetes Gateway API.
 #
 # One Gateway serves everything. Every lan or public route's hostname (its
 # entry in nixlab.gateway.exposures, below) gets an HTTPS listener
@@ -33,12 +33,6 @@
 }:
 
 let
-  traefikImage = nixlab.imageParts nixlab.images.traefik;
-  # The network stack (fixed LB address, k8s/backends/network/).
-  lb = nixlab.network.lbService {
-    ip = vars.ipPools.nginxExternal;
-    sharingKey = "gateway-svc";
-  };
   gw = vars.gateway;
   inherit (gw) namespace;
   # The gateway's shared values (core/gateway/), its Kubernetes side.
@@ -49,10 +43,10 @@ let
   };
   tls = shared.tls.enable;
   lanRoutes = lib.filter (r: r.exposure == "lan") shared.routes;
-  # What serves the Gateway API (ingress.implementation): Traefik, or
+  # What serves the Gateway API (gateway.implementation): Traefik, or
   # Cilium's own gateway (Envoy in the Cilium agent, behind a LoadBalancer
   # Service Cilium makes for the Gateway).
-  cilium = vars.ingressImplementation == "cilium";
+  cilium = vars.gatewayImplementation == "cilium";
   # Cilium's gateway: the lan hosts' listeners (and certificates) are the
   # lan Gateway's, the rest the main one's.
   # (HTTPS hosts only: Pi-hole's LAN names stay on plain HTTP.)
@@ -68,10 +62,6 @@ let
   lanHosts = lib.optionals cilium (lib.intersectLists (map (r: r.host) lanRoutes) allHosts);
   lanGateway = cilium && lanRoutes != [ ];
   hosts = lib.subtractLists lanHosts allHosts;
-  # k3s' servicelb masquerades clients to its own pod's address: on one
-  # machine Traefik takes ports 80 and 443 on the node itself (host ports,
-  # which keep the client's address) instead of a LoadBalancer Service.
-  hostPorts = vars.gateway.serviceLb && vars.single && !vars.edge.enable;
   # Where lan routes' levels are set, for messages (the platform's own
   # pages, fixed at lan, have none).
   adjustable = lib.filter (r: r.setting != null) lanRoutes;
@@ -187,54 +177,10 @@ let
 
   gateway = mkGateway {
     inherit (gw) name;
-    className = vars.ingressImplementation;
-    ip = vars.ipPools.nginxExternal;
+    className = vars.gatewayImplementation;
+    ip = vars.ipPools.gateway;
     inherit hosts passthroughHosts;
   };
-
-  # Cilium's gateway: the lan apps' Gateway, of its own class, whose
-  # configuration gives its Service the source ranges (Cilium 1.18+:
-  # CiliumGatewayClassConfig; the class's parametersRef).
-  lanGatewayObjects = [
-    {
-      apiVersion = "cilium.io/v2alpha1";
-      kind = "CiliumGatewayClassConfig";
-      metadata = {
-        name = gw.lanName;
-        inherit namespace;
-        annotations."argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
-      };
-      spec = {
-        description = "nixlab: lan apps, only from the LAN, the pod network and the VPN";
-        service = {
-          type = "LoadBalancer";
-          loadBalancerSourceRanges = shared.lanSources;
-          loadBalancerSourceRangesPolicy = "Allow";
-        };
-      };
-    }
-    {
-      apiVersion = "gateway.networking.k8s.io/v1";
-      kind = "GatewayClass";
-      metadata.name = "cilium-lan";
-      spec = {
-        controllerName = "io.cilium/gateway-controller";
-        parametersRef = {
-          group = "cilium.io";
-          kind = "CiliumGatewayClassConfig";
-          name = gw.lanName;
-          inherit namespace;
-        };
-      };
-    }
-    (mkGateway {
-      name = gw.lanName;
-      className = "cilium-lan";
-      ip = vars.ipPools.lanGateway;
-      hosts = lanHosts;
-      passthroughHosts = [ ];
-    })
-  ];
 
   # Plain HTTP: redirect to HTTPS (routes for http-only hostnames, e.g.
   # Pi-hole's LAN names, are more specific and win).
@@ -279,45 +225,6 @@ let
     };
   };
 
-  # Behind the edge proxy, Traefik's listeners trust the PROXY protocol (the
-  # client's address) from the pod network: only HAProxy may connect to them,
-  # or any pod could claim any address. Its own entry point (8080: probes,
-  # ping) and metrics stay open. (Enforced by k3s' network policy controller
-  # with flannel, by Cilium with Cilium.)
-  edgeOnly = {
-    apiVersion = "networking.k8s.io/v1";
-    kind = "NetworkPolicy";
-    metadata = {
-      name = "traefik-from-edge-only";
-      inherit namespace;
-    };
-    spec = {
-      podSelector.matchLabels."app.kubernetes.io/name" = "traefik";
-      policyTypes = [ "Ingress" ];
-      ingress = [
-        {
-          from = [ { podSelector.matchLabels.app = "haproxy"; } ];
-          ports = map (port: {
-            protocol = "TCP";
-            inherit port;
-          }) (lib.attrValues ports);
-        }
-        {
-          ports =
-            map
-              (port: {
-                protocol = "TCP";
-                inherit port;
-              })
-              [
-                8080
-                9100
-              ];
-        }
-      ];
-    };
-  };
-
   # The Gateway API's standard-channel install, for whichever gateway runs
   # (Traefik's chart stopped bundling its CRDs in 40.1): upstream's
   # standard-install.yaml for the release pinned in pins/default.nix
@@ -334,123 +241,6 @@ let
   # protect-stateful).
   gatewayApiInstall = nixlab.pins.gatewayApiCrds;
 
-  # Cilium's GatewayClass: its chart creates one only when it sees the
-  # Gateway API's CRDs at install ("auto"), which a render can't, so without
-  # this no class "cilium" existed and nothing served the Gateway.
-  ciliumGatewayClass = {
-    apiVersion = "gateway.networking.k8s.io/v1";
-    kind = "GatewayClass";
-    metadata.name = "cilium";
-    spec.controllerName = "io.cilium/gateway-controller";
-  };
-
-  traefikValues = {
-    # Pinned to a digest so the image can't change without a commit
-    # (pins/default.nix).
-    image = {
-      inherit (traefikImage) registry repository tag;
-    };
-    deployment.replicas = 1;
-    # No version checks or usage reports.
-    global = {
-      checkNewVersion = false;
-      sendAnonymousUsage = false;
-    };
-    # Gateway API is the way in; nixlab defines the Gateway itself.
-    providers.kubernetesGateway = {
-      enabled = true;
-      # Report nginxIp in the Gateway's status, so external-dns publishes an
-      # address LAN clients reach (also behind the edge proxy).
-      statusAddress = {
-        ip = vars.ipPools.nginxExternal;
-        service.enabled = false;
-      };
-    };
-    gateway.enabled = false;
-    gatewayClass = {
-      enabled = true;
-      name = "traefik";
-    };
-    # Plain Ingress objects keep working (class "traefik", the default).
-    providers.kubernetesIngress = {
-      enabled = true;
-      ingressEndpoint.ip = vars.ipPools.nginxExternal;
-      publishedService.enabled = false;
-    };
-    ingressClass = {
-      enabled = true;
-      isDefaultClass = true;
-      name = "traefik";
-    };
-    # Only for nixlab's middlewares: the login's (apps with auth = true) and
-    # the lan apps' allow-lists.
-    providers.kubernetesCRD = {
-      enabled = config.nixlab.auth.apps != { } || lanRoutes != [ ];
-      allowCrossNamespace = false;
-    };
-
-    ports =
-      lib.mapAttrs (
-        name: port:
-        {
-          inherit port;
-          exposedPort = if name == "web" then 80 else 443;
-        }
-        // lib.optionalAttrs hostPorts {
-          hostPort = if name == "web" then 80 else 443;
-        }
-        // lib.optionalAttrs vars.edge.enable {
-          # The edge proxy passes each client's real address; only it may.
-          proxyProtocol.trustedIPs = [ gw.podCidr ];
-        }
-      ) ports
-      // {
-        # Not exposed: the dashboard/metrics entry point.
-        traefik.expose.default = false;
-      };
-
-    service =
-      if vars.edge.enable then
-        {
-          # Behind the edge proxy (edge.nix), which owns nginxIp.
-          spec.type = "ClusterIP";
-        }
-      else if hostPorts then
-        {
-          # On the node's ports themselves (hostPorts above).
-          spec.type = "ClusterIP";
-        }
-      else
-        {
-          spec = {
-            type = "LoadBalancer";
-            inherit (lb) loadBalancerIP;
-            # Local keeps the client's source IP (no SNAT to a node IP).
-            externalTrafficPolicy = "Local";
-          };
-          inherit (lb) annotations;
-        };
-
-    resources = {
-      requests = {
-        cpu = "100m";
-        memory = "128Mi";
-      };
-      limits.memory = "512Mi";
-    };
-  }
-  // lib.optionalAttrs hostPorts {
-    # A new pod can't take the node's ports while the old one holds them:
-    # replace it instead of starting the new one first.
-    updateStrategy = {
-      type = "RollingUpdate";
-      rollingUpdate = {
-        maxUnavailable = 1;
-        maxSurge = 0;
-      };
-    };
-  };
-
   # Where "lan" can't be told from the internet by address, refuse it.
   lanAssertions = [
     {
@@ -466,9 +256,6 @@ let
   ];
 in
 {
-  config.docs.services.gateway.summary =
-    "Routes, certificates and who can reach each app: Traefik, or Cilium's gateway.";
-
   options.nixlab.gateway = {
     exposures = lib.mkOption {
       type = lib.types.attrsOf (
@@ -534,54 +321,53 @@ in
     };
   };
 
-  config.nixlab.gateway.hosts = allHosts;
-
-  # Cilium's gateway (ingress.implementation = "cilium"): the
-  # Gateway and its routes, plus the Gateway API's install.
-  config.applications.cilium-gateway = lib.mkIf (vars.layers.ingress && cilium) {
-    inherit namespace;
-    syncWave = 1;
-    syncPolicy.syncOptions.serverSideApply = true;
-    assertions = lanAssertions ++ [
-      {
-        # One machine has no address pool: no second address to serve
-        # lan apps from, and Cilium's gateway has no per-route filter.
-        assertion = !lanGateway || !vars.single;
-        message = "nixlab: lan apps (${listed}) can't be served by Cilium's gateway on one machine (profile = \"single\"): it has no per-route allow-list, and one machine has no second address for a lan gateway. Use ingress.implementation = \"traefik\", or exposure = \"public\".";
-      }
-      {
-        assertion = !lanGateway || vars.single || vars.ipPools.lanGateway != null;
-        message = "nixlab: with Cilium's gateway, the lan apps (${listed}) are served from a second address, only to your LAN and the VPN: set lanGatewayIp (from the pool, not forwarded by your router).";
-      }
-    ];
-    yamls = [
-      gatewayApiInstall
-    ]
-    ++ map builtins.toJSON (
-      [
-        ciliumGatewayClass
+  # What serves the Gateway API (gateway.implementation): each provider is a
+  # plain function (providers/<name>/), self-gated with the same condition
+  # as before; combined by lib.mkMerge, not a second `imports` list, so a
+  # list-typed option either provider added to couldn't be reordered by the
+  # module system's own merge (the risk a straight `imports` split would
+  # have: core-audit-2026-12-22, "Risks").
+  config = lib.mkMerge [
+    {
+      docs.services.gateway.summary = "Routes, certificates and who can reach each app: Traefik, or Cilium's gateway.";
+      nixlab.gateway.hosts = allHosts;
+    }
+    (import ../../../core/gateway/providers/cilium {
+      inherit
+        lib
+        vars
+        gw
+        namespace
+        cilium
+        mkGateway
         gateway
-      ]
-      ++ lib.optionals lanGateway lanGatewayObjects
-      ++ lib.optional shared.redirect httpsRedirect
-    );
-  };
-
-  config.applications.traefik = lib.mkIf (vars.layers.ingress && !cilium) {
-    inherit namespace;
-    syncWave = 1;
-    # The Gateway API's CRDs are too big for client-side apply's annotation.
-    syncPolicy.syncOptions.serverSideApply = true;
-    assertions = lanAssertions;
-    helm.releases.traefik = {
-      chart = charts.traefik.traefik;
-      values = traefikValues;
-    };
-    yamls = [
-      gatewayApiInstall
-    ]
-    ++ map builtins.toJSON (
-      [ gateway ] ++ lib.optional shared.redirect httpsRedirect ++ lib.optional vars.edge.enable edgeOnly
-    );
-  };
+        gatewayApiInstall
+        httpsRedirect
+        lanAssertions
+        shared
+        lanGateway
+        lanHosts
+        listed
+        ;
+    })
+    (import ../../../core/gateway/providers/traefik {
+      inherit
+        lib
+        config
+        charts
+        vars
+        nixlab
+        gw
+        namespace
+        cilium
+        ports
+        lanRoutes
+        gateway
+        gatewayApiInstall
+        httpsRedirect
+        lanAssertions
+        shared
+        ;
+    })
+  ];
 }

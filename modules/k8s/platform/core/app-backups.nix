@@ -33,7 +33,7 @@ let
   # The lab's DNS server's volume, if it has one (core/dns backupClaim).
   dnsClaim = (nixlab.core.dns.of { derived = vars; }).backupClaim;
   platform =
-    lib.optional (vars.layers.pihole && dnsClaim != null) dnsClaim
+    lib.optional (vars.layers.dns && dnsClaim != null) dnsClaim
     ++ lib.optional vars.layers.vpn {
       namespace = vars.namespaces.wireguard;
       claim = "wireguard-data";
@@ -48,22 +48,25 @@ let
       claim = lib.last p;
     }
   ) a.volumes;
-  # (repo: null where none is given, so the same volume is listed once.)
-  volumes = lib.unique (
-    map (v: { repo = null; } // v) (platform ++ config.nixlab.backupVolumes ++ listed)
-  );
+  keyOf = v: "${v.namespace}/${v.claim}";
+  # Every volume, keyed by "<namespace>/<claim>" (nixlab.backupVolumes):
+  # the same volume declared more than once (by this file's own platform
+  # and listed volumes, or by another module) merges when the values
+  # agree, and fails loudly, naming both definitions, when they don't
+  # (the module system's own option merging: no custom check needed).
+  volumes = lib.attrValues config.nixlab.backupVolumes;
 
   # restic's settings, the same for every volume (and for the final backup
   # of a removed app's volume: nixos/cluster/leftovers.nix).
   mover = {
     # A crash-consistent clone where the storage can make one (Longhorn);
     # the volume itself otherwise.
-    copyMethod = if vars.layers.longhorn then "Clone" else "Direct";
+    copyMethod = if vars.layers.storage then "Clone" else "Direct";
     storageClassName = vars.storageClass;
     # restic's cache: rebuilt from the repository when lost, so kept out
     # of Longhorn's nightly backups (below).
     cacheStorageClassName =
-      if vars.layers.longhorn then noBackupClass.metadata.name else vars.storageClass;
+      if vars.layers.storage then noBackupClass.metadata.name else vars.storageClass;
     cacheCapacity = "1Gi";
   }
   // (
@@ -131,7 +134,7 @@ let
 in
 {
   options.nixlab.backupVolumes = mkOption {
-    type = types.listOf (
+    type = types.attrsOf (
       types.submodule {
         options = {
           namespace = mkOption { type = types.str; };
@@ -144,8 +147,14 @@ in
         };
       }
     );
-    default = [ ];
-    description = "Volumes per-app backups cover (nixlab.webApp adds its own).";
+    default = { };
+    description = ''
+      Volumes per-app backups cover (nixlab.webApp adds its own), keyed by
+      "<namespace>/<claim>": the same volume declared by more than one
+      module merges into one when they agree, and fails loudly, naming
+      both definitions, when they don't (a plain NixOS option merge; no
+      custom check).
+    '';
   };
 
   options.nixlab.backupMover = mkOption {
@@ -165,6 +174,9 @@ in
   config = lib.mkMerge [
     {
       docs.services.app-backups.summary = "Each app's own volumes, with restic, to S3: what carries data between runtimes.";
+      nixlab.backupVolumes = lib.listToAttrs (
+        map (v: lib.nameValuePair (keyOf v) v) (platform ++ listed)
+      );
       nixlab.backupVolumesResolved = if on then volumes else [ ];
       nixlab.backupMover = mover;
     }
@@ -206,7 +218,7 @@ in
         yamls =
           assert lib.assertMsg (b.errors == [ ]) (lib.concatStringsSep "\n" b.errors);
           map builtins.toJSON (
-            lib.optional vars.layers.longhorn noBackupClass ++ map replicationSource volumes
+            lib.optional vars.layers.storage noBackupClass ++ map replicationSource volumes
           );
       };
     })

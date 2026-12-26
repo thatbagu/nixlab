@@ -4,7 +4,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 
 ## Your repo
 
-`nix flake init -t github:thatbagu/nixlab/v0.38.2` gives your repo these workflows in `.github/workflows/`:
+`nix flake init -t github:nixlab-sh/nixlab/v0.41.0` gives your repo these workflows in `.github/workflows/`:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -40,7 +40,7 @@ nix build .#nixosConfigurations.<node>.config.system.build.toplevel   # build on
 
 ## How nixlab is tested
 
-Everything is a `nix flake check` check, defined in [`tests/`](https://github.com/thatbagu/nixlab/tree/main/tests). The starter repo's `vars.nix` has only placeholders, so the tests build a small **fake cluster** (two nodes, two VPN users, example secrets) and variants of it, each with the same `mkNixlab` your repo uses:
+Everything is a `nix flake check` check, defined in [`tests/`](https://github.com/nixlab-sh/nixlab/tree/main/tests). The starter repo's `vars.nix` has only placeholders, so the tests build a small **fake cluster** (two nodes, two VPN users, example secrets) and variants of it, each with the same `mkNixlab` your repo uses:
 
 The checks fall into a few kinds (`nix flake show` lists every one):
 
@@ -77,12 +77,14 @@ Each job caches its Nix store between runs. Helm charts come from a public binar
 
 A pull request (or a merge queue entry) also only runs the VM tests (and `installer-iso`) its files can affect, by the same `lib.testIndex` as [What a change affects](#what-a-change-affects) below: a catalog entry's own file runs only its VM tests, a platform service's module only its. A change too broad for `lib.testIndex` to place (the flake itself, `lib/`, `pins/`, the test labs, or any path no definition's sources mention) runs every VM test instead, the same as a push to `main`, `workflow_dispatch`, and a pull request labelled `full-ci` always do.
 
+To run a single check, without the rest of CI: Actions, then *Run one check* (`.github/workflows/check.yml`), then *Run workflow* with the check's name (for example `vm-sso`). It streams the check's full build log into the job, and *rebuild* runs it again even when the binary cache already has a passing result. It's the quick way to iterate on one failing test.
+
 nixlab's own updates come from Renovate (`renovate.yml`, with the same preset as your repo, plus the GitHub Actions pinned by digest): each is a pull request that CI tests. Its `update.yml` (Weekly updates) only runs by hand: it updates nixlab's inputs, the platform's image digests and the VM tests' images, the same way your repo's weekly update works. `fix.yml` runs `nix run .#fix` and pushes what changed, before the other checks, on Renovate's branches and on every pull request branch in this repo (never a fork's): nobody hand-edits a generated file or a placeholder hash, and `ci-ok` can't pass on a head whose generated files are stale (`cli-docs`, `catalog-docs`, `apps-docs`, `platform-services-docs`, `interfaces-docs`, `alerts-docs`, `options-doc` and `derived-snapshot` each diff the committed file against what generates it).
 
 ### Running the tests locally
 
 ```bash
-git clone https://github.com/thatbagu/nixlab && cd nixlab
+git clone https://github.com/nixlab-sh/nixlab && cd nixlab
 nix flake check                                            # everything (needs KVM for the VM tests)
 nix build -L .#checks.x86_64-linux.features                # one check, with its log
 nix build -L .#checks.x86_64-linux.vm-cluster              # one VM test
@@ -99,7 +101,7 @@ cd myinfra && nix flake check --override-input nixlab path:/path/to/nixlab
 
 ### Where tests live
 
-[`tests/default.nix`](https://github.com/thatbagu/nixlab/blob/main/tests/default.nix) only puts the checks together; the tests are in:
+[`tests/default.nix`](https://github.com/nixlab-sh/nixlab/blob/main/tests/default.nix) only puts the checks together; the tests are in:
 
 | File | What's in it | Add here |
 |---|---|---|
@@ -130,7 +132,7 @@ nix run .#check -- coverage                 # lib.testCoverage as a table (uncov
 
 ### Writing a test
 
-Tests are Nix data, compiled by [`tests/lib.nix`](https://github.com/thatbagu/nixlab/blob/main/tests/lib.nix). A test is a list of steps:
+Tests are Nix data, compiled by [`tests/lib.nix`](https://github.com/nixlab-sh/nixlab/blob/main/tests/lib.nix). A test is a list of steps:
 
 | Step | Meaning |
 |---|---|

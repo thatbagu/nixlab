@@ -124,16 +124,16 @@ in
             "network.stack = \"cilium\" doesn't work with profile = \"single\": services are on the node's address, which Cilium's load balancer can't hand out. Use the default network stack (flannel) on one machine"
           )
           (check (!(cilium && !d.single && d.ipPools.metallb == ""))
-            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, piholeIp, wireguardIp) their addresses from it"
+            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (gateway.address, dns.address, vpn.address) their addresses from it"
           )
           (check (!(cilium && d.apiServer == null))
             "network.stack = \"cilium\" needs the first master's fixed address (nodes.<name>.address): Cilium replaces kube-proxy and reaches the API server there"
           )
           (check (
-            d.ingressImplementation != "cilium" || cilium
-          ) "ingress.implementation = \"cilium\" needs network.stack = \"cilium\"")
-          (check (!(d.ingressImplementation == "cilium" && d.edge.enable))
-            "edge.enable doesn't work with ingress.implementation = \"cilium\" (the edge proxy sends the PROXY protocol, which Cilium's gateway doesn't take)"
+            d.gatewayImplementation != "cilium" || cilium
+          ) "gateway.implementation = \"cilium\" needs network.stack = \"cilium\"")
+          (check (!(d.gatewayImplementation == "cilium" && d.edge.enable))
+            "edge.enable doesn't work with gateway.implementation = \"cilium\" (the edge proxy sends the PROXY protocol, which Cilium's gateway doesn't take)"
           )
         ]
       )
@@ -153,14 +153,12 @@ in
         check (!(builtins.elem u.ssoUser d.sso.reservedUsers))
           "wireguardUsers.${name}.ssoUser = \"${toString u.ssoUser}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " d.sso.reservedUsers}): pick another"
       ) config.wireguardUsers
-      ++ need "backups.enable" config.backups.enable [ "longhorn" ]
+      ++ need "backups.enable" config.backups.enable [ "storage" ]
       # What the selected provider needs on, its own (modules/core/sso/
       # default.nix `requires`: Dex, the VPN pod's own, needs vpn and
       # certManager; Authelia needs neither), not a provider-name special
       # case here.
-      ++ need "sso.enable" d.features.sso (
-        nixlab.interfaces.modules.core-sso.providers.${d.ssoProvider}.requires d
-      )
+      ++ need "sso.enable" d.features.sso (nixlab.core.sso.providers.${d.ssoProvider}.requires d)
       ++ ssoChecks
       ++ webUiChecks
       ++ need "edge.enable" d.edge.enable [ "ingress" ]
@@ -183,17 +181,19 @@ in
       # The services' fixed addresses, on several machines (on one, they're
       # the node's own: the checks above).
       ++ lib.optionals (!d.single) [
-        (check (!((d.layers.ingress || (d.kube && config.tunnel.enable)) && config.nginxIp == null)) (
-          if d.layers.ingress then
-            "nginxIp: give the gateway its address (from metallbPool): every app's HTTPS is reached there (and the tunnel forwards to it). Or turn the gateway off (ingress.enable = false)"
-          else
-            "nginxIp: give the gateway its address (from metallbPool): the tunnel forwards to it. Or turn the tunnel off (tunnel.enable = false)"
-        ))
-        (check (!(d.layers.pihole && config.piholeIp == null))
-          "piholeIp: give Pi-hole its address (from metallbPool): your LAN's and the VPN's DNS server. Or turn Pi-hole off (pihole.enable = false)"
+        (check (!((d.layers.ingress || (d.kube && config.tunnel.enable)) && config.gateway.address == null))
+          (
+            if d.layers.ingress then
+              "gateway.address: give the gateway its address (from metallbPool): every app's HTTPS is reached there (and the tunnel forwards to it). Or turn the gateway off (ingress.enable = false)"
+            else
+              "gateway.address: give the gateway its address (from metallbPool): the tunnel forwards to it. Or turn the tunnel off (tunnel.enable = false)"
+          )
         )
-        (check (!(d.layers.vpn && config.wireguardIp == null))
-          "wireguardIp: give the VPN its address (from metallbPool): your router forwards WireGuard's port there. Or turn the VPN off (vpn.enable = false)"
+        (check (!(d.layers.dns && config.dns.address == null))
+          "dns.address: give the DNS server its address (from metallbPool): your LAN's and the VPN's DNS server. Or turn it off (dns.enable = false)"
+        )
+        (check (!(d.layers.vpn && config.vpn.address == null))
+          "vpn.address: give the VPN its address (from metallbPool): your router forwards WireGuard's port there. Or turn the VPN off (vpn.enable = false)"
         )
       ]
       ++ ddnsChecks
@@ -232,15 +232,15 @@ in
           )
           [
             {
-              name = "nginxIp";
-              ip = d.ipPools.nginxExternal;
+              name = "gateway.address";
+              ip = d.ipPools.gateway;
             }
             {
-              name = "piholeIp";
-              ip = d.ipPools.pihole;
+              name = "dns.address";
+              ip = d.ipPools.dns;
             }
             {
-              name = "wireguardIp";
+              name = "vpn.address";
               ip = d.ipPools.wireguard;
             }
           ]
@@ -265,17 +265,17 @@ in
             check (!(config.overrides ? ${app}))
               "overrides.${app} changes ${p.title}'s Helm values, but dns.provider = \"${d.dnsProvider}\" runs no ${p.title}: remove overrides.${app}, or set dns.provider = \"${name}\""
           ) p.overrides
-        ) (removeAttrs nixlab.interfaces.modules.core-dns.providers [ d.dnsProvider ])
+        ) (removeAttrs nixlab.core.dns.providers [ d.dnsProvider ])
       )
-      # Without Kubernetes, Pi-hole points every app's name at the gateway's
-      # node (the first master unless gateway.node says otherwise, which has
-      # its own check below).
-      ++ lib.optional (!d.kube && config.pihole.enable && config.gateway.node == null) (
+      # Without Kubernetes, the DNS server points every app's name at the
+      # gateway's node (the first master unless gateway.node says
+      # otherwise, which has its own check below).
+      ++ lib.optional (!d.kube && config.dns.enable && config.gateway.node == null) (
         let
           first = nodesLib.firstMaster config;
         in
         check (first == null || first.address != null)
-          "pihole.enable without Kubernetes: give the first master its fixed address (nodes.${first.hostname}.address): Pi-hole points every app's name there"
+          "dns.enable without Kubernetes: give the first master its fixed address (nodes.${first.hostname}.address): the DNS server points every app's name there"
       )
       ++ coreChecks
       ++ map (

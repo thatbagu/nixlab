@@ -6,8 +6,8 @@
 # file the cluster would use); otherwise Caddy's own internal CA (devices
 # trust it once:
 # /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt).
-# (Pi-hole, which points every app's name here, has its own node:
-# ../pihole.)
+# (The DNS server, which points every app's name here, has its own node:
+# dns.node.)
 # Apps with exposure = "vpn" (it needs the VPN on this node, vpn.enable and
 # vpn.node = gateway.node: vars/derived.nix exposure.errors): Caddy
 # answers them only to the VPN's subnet (or their vpnGroups' users), and
@@ -19,8 +19,7 @@
 # session you're sent to log in; logged in as anyone else, refused. If the
 # login is down, the app is unreachable (Caddy answers 502), never open.
 # What it serves, to whom, with which certificates, and the public names:
-# the gateway's shared values (modules/core/gateway), the same on
-# Kubernetes.
+# the gateway's shared values (../native.nix), the same on Kubernetes.
 {
   lib,
   nixlab,
@@ -429,13 +428,18 @@ in
     ];
     # vpn apps: every VPN peer reaches them at this machine's VPN address
     # (Caddy decides who gets in).
-    networking.firewall.extraInputRules = lib.mkIf (vpnRoutes != [ ]) ''
-      iifname "wg0" ip daddr ${vpnIp} tcp dport { 80, 443 } accept
-    '';
+    # lib.mkOrder (config.nixlab.order.native + 3): explicit merge order
+    # (lib/helpers/order.nix, given as a config option: lib/build/mk-nixlab.nix)
+    # for extraInputRules, written from several files; this one runs after
+    # native/vpn's.
+    networking.firewall.extraInputRules = lib.mkIf (vpnRoutes != [ ]) (
+      lib.mkOrder (config.nixlab.order.native + 3) ''
+        iifname "wg0" ip daddr ${vpnIp} tcp dport { 80, 443 } accept
+      ''
+    );
     # Caddy's state (its internal CA, certificates) and ACME's, across reboots.
-    environment.persistence."/persist".directories = [
-      "/var/lib/caddy"
-    ]
-    ++ lib.optional letsencrypt "/var/lib/acme";
+    nixlab.persist.directories = lib.genAttrs (
+      [ "/var/lib/caddy" ] ++ lib.optional letsencrypt "/var/lib/acme"
+    ) (_: { });
   };
 }

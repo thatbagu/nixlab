@@ -29,8 +29,7 @@ let
     core-vpn = core.vpn;
     core-monitoring = core.monitoring;
     core-sso = core.sso;
-    gitops = import ./k8s/backends/gitops { inherit lib; };
-    network = import ./k8s/backends/network { inherit lib; };
+    inherit (core) gitops network;
   };
 in
 {

@@ -2,12 +2,12 @@
 # protected: nothing pushes to it directly, every change comes through a
 # pull request whose CI passed).
 #
-# 1. step "prepare", with the version (e.g. 0.32.0) and a title: turns
-#    CHANGELOG.md's "Unreleased" notes into "## v0.32.0: <title>" (with a
-#    fresh, empty Unreleased above), points new labs at the release (the
-#    README's and docs' nix flake init, the template's nixlab input,
-#    nixlab.sh's default), and opens that as a pull request. Merge it once
-#    CI passes.
+# 1. step "prepare", with the version (e.g. 0.32.0) and a title: batches
+#    every fragment in .changes/unreleased/ into "## v0.32.0: <title>"
+#    (changie batch, then changie merge: CONTRIBUTING.md's Releasing),
+#    points new labs at the release (the README's and docs' nix flake init,
+#    the template's nixlab input, nixlab.sh's default), and opens that as a
+#    pull request. Merge it once CI passes.
 # 2. step "publish", with the version: finds the release commit (the merge
 #    commit of prepare's pull request, branch release/vX.Y.Z), checks that
 #    commit has that section and the pointers, and that its CI (ci-ok)
@@ -16,7 +16,8 @@
 #    its notes, and opens a pull request pointing the upgrade test
 #    (tests/vm/upgrade.nix) at the new release. Then it builds the
 #    installer's USB images (x86_64 and aarch64) from the tag and attaches
-#    them, with their checksums, to the release.
+#    them, with their checksums and a build provenance attestation each
+#    (like nixlab.sh's own, above), to the release.
 #    It also deploys the docs site from the tag (docs.yml): the site
 #    documents the latest release, never unreleased main.
 #
@@ -54,15 +55,22 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
-  # To dispatch the docs deploy for the new tag (docs.yml).
-  actions: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # contents: write (tags, the release, pushed branches), pull-requests:
+    # write (the prepare and upgrade-test pull requests), actions: write (to
+    # dispatch the docs deploy for the new tag, docs.yml), id-token and
+    # attestations: write (publish: nixlab.sh's build provenance, below).
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ inputs.version }}
       TITLE: ${{ inputs.title }}
@@ -82,28 +90,34 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898273+github-actions[bot]@users.noreply.github.com"
 
+      - uses: ./.github/actions/setup-nix
+        if: inputs.step == 'prepare'
       - name: "prepare: the release's pull request"
         if: inputs.step == 'prepare'
         run: |
           [ -n "$TITLE" ] || { echo "::error::prepare needs a title"; exit 1; }
-          # The Unreleased notes, up to the next release's heading.
-          awk '/^## Unreleased$/ {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md's Unreleased has no notes yet"; exit 1; }
-          # "## Unreleased" (now empty), then "## vX.Y.Z: title" with the notes.
-          awk -v head="## $TAG: $TITLE" -v date="*Released $(date -u +%Y-%m-%d).*" \
-            '/^## Unreleased$/ && !done {print; print ""; print head; print ""; print date; done=1; next} {print}' \
-            CHANGELOG.md > CHANGELOG.new && mv CHANGELOG.new CHANGELOG.md
+          shopt -s nullglob
+          fragments=(.changes/unreleased/*.yaml)
+          [ "${#fragments[@]}" -gt 0 ] || { echo "::error::No fragments in .changes/unreleased/: nothing to release"; exit 1; }
+          # changie batch writes .changes/$TAG.md from the fragments (its
+          # title from CHANGIE_TITLE, envPrefix in .changie.yaml) and
+          # deletes them; changie merge regenerates CHANGELOG.md from
+          # every version file, newest first (tests/unit/changelog.nix
+          # proves it stays byte-identical to what's committed).
+          CHANGIE_TITLE="$TITLE" nix run --inputs-from . nixpkgs#changie -- batch "$TAG"
+          nix run --inputs-from . nixpkgs#changie -- merge
           # Every "start here" pointer names the new release.
           for f in README.md flake.nix template/flake.nix docs/*.md; do
-            sed -i -E "s#github:thatbagu/nixlab(/v[0-9]+\.[0-9]+\.[0-9]+)?([^/A-Za-z0-9.-]|\$)#github:thatbagu/nixlab/$TAG\2#g" "$f"
+            sed -i -E "s#github:nixlab-sh/nixlab(/v[0-9]+\.[0-9]+\.[0-9]+)?([^/A-Za-z0-9.-]|\$)#github:nixlab-sh/nixlab/$TAG\2#g" "$f"
           done
           sed -i -E "s#(NIXLAB_REF:-)[^}]*#\1$TAG#" tools/nixlab.sh
           branch="release/$TAG"
           git switch -c "$branch"
-          git commit -qam "release: $TAG: $TITLE"
+          git add -A
+          git commit -qm "release: $TAG: $TITLE"
           git push -q --force "https://x-access-token:$PR_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$branch"
           GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "release: $TAG: $TITLE" \
-            --body "Prepares $TAG: CHANGELOG.md's notes become its section, and new labs point at it. Merge once CI passes, then run Release with step publish and version $VERSION."
+            --body "Prepares $TAG: its changie fragments become its section, and new labs point at it. Merge once CI passes, then run Release with step publish and version $VERSION."
 
       - name: "publish: find the release commit"
         if: inputs.step == 'publish'
@@ -140,9 +154,9 @@ jobs:
           if [ -z "$title" ] || ! grep -q '[^[:space:]]' notes.md; then
             echo "::error::$RELEASE_SHA's CHANGELOG.md has no '## $TAG' section: run step prepare and merge its pull request first"; exit 1
           fi
-          grep -q "github:thatbagu/nixlab/$TAG\"" template/flake.nix \
+          grep -q "github:nixlab-sh/nixlab/$TAG\"" template/flake.nix \
             || { echo "::error::$RELEASE_SHA's template doesn't point at $TAG yet: merge the prepare pull request first"; exit 1; }
-          grep -qE "github:thatbagu/nixlab/$TAG([^/A-Za-z0-9.-]|\$)" README.md \
+          grep -qE "github:nixlab-sh/nixlab/$TAG([^/A-Za-z0-9.-]|\$)" README.md \
             || { echo "::error::$RELEASE_SHA's README doesn't point at $TAG yet: merge the prepare pull request first"; exit 1; }
           grep -qF "NIXLAB_REF:-$TAG}" tools/nixlab.sh \
             || { echo "::error::$RELEASE_SHA's tools/nixlab.sh doesn't default to $TAG yet: merge the prepare pull request first"; exit 1; }
@@ -161,6 +175,17 @@ jobs:
           # nixlab.sh too: the website's quick start fetches it from the latest
           # release, and it downloads that same release's installer.
           sha256sum tools/nixlab.sh | sed 's|tools/||' > nixlab.sh.sha256
+      # A verifiable record of how nixlab.sh was built (this workflow, this
+      # commit): `gh attestation verify nixlab.sh -R nixlab-sh/nixlab`
+      # (docs/getting-started.md, Verifying downloads).
+      - name: "publish: attest nixlab.sh's provenance"
+        if: inputs.step == 'publish'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: tools/nixlab.sh
+      - name: "publish: attach nixlab.sh, and deploy the docs"
+        if: inputs.step == 'publish'
+        run: |
           gh release upload "$TAG" tools/nixlab.sh nixlab.sh.sha256
           # The docs site follows releases, not main: deploy this tag's docs.
           gh workflow run docs.yml --ref main -f ref="$TAG"
@@ -177,8 +202,12 @@ jobs:
           git diff --exit-code --quiet tests/vm/upgrade.nix && { echo "Already pointing at $TAG"; exit 0; }
           git commit -qam "test(upgrade): the previous release is $TAG"
           git push -q --force "https://x-access-token:$PR_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$branch"
-          GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "test(upgrade): the previous release is $TAG" \
-            --body "Released $TAG: the upgrade test (vm-upgrade) now starts from it, so the next release is checked against it."
+          url=$(GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "test(upgrade): the previous release is $TAG" \
+            --body "Released $TAG: the upgrade test (vm-upgrade) now starts from it, so the next release is checked against it.")
+          # So it doesn't just pile up: once CI (checks, including
+          # vm-upgrade) is green, GitHub merges it by itself.
+          GH_TOKEN=$PR_TOKEN gh pr merge --auto --merge "$url" \
+            || echo "::warning::Couldn't enable auto-merge on $url: merge it by hand once green."
 
   # The ready-made installer (the USB image nixlab start writes), one per kind
   # of machine, attached to the release with its checksum. Built from the tag,
@@ -186,6 +215,13 @@ jobs:
   installer-images:
     needs: release
     if: inputs.step == 'publish'
+    # To attach the built images and checksums to the release (contents),
+    # and to attest their build provenance (id-token, attestations: see
+    # "Attest its provenance", below).
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     strategy:
       matrix:
         include:
@@ -204,10 +240,19 @@ jobs:
         with:
           ref: v${{ inputs.version }}
       - uses: ./.github/actions/setup-nix
-      - name: Build and attach
+      - name: Build
         run: |
           nix build -L ".#packages.$SYSTEM.installer-iso"
           iso="nixlab-installer-$SYSTEM.iso"
           cp result/iso/*.iso "$iso"
           sha256sum "$iso" > "$iso.sha256"
-          gh release upload "$TAG" "$iso" "$iso.sha256" --clobber
+          echo "ISO=$iso" >> "$GITHUB_ENV"
+      # A verifiable record of how this image was built (this workflow, this
+      # commit): `gh attestation verify nixlab-installer-<system>.iso -R
+      # nixlab-sh/nixlab` (docs/getting-started.md, Verifying downloads).
+      - name: Attest its provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.ISO }}
+      - name: Attach to the release
+        run: gh release upload "$TAG" "$ISO" "$ISO.sha256" --clobber

@@ -10,10 +10,10 @@ in
 {
   # The journal held ~240 MB of RAM on a busy node: cap it (in RAM and on
   # disk). Old logs go first.
-  services.journald.extraConfig = ''
-    RuntimeMaxUse=64M
-    SystemMaxUse=1G
-  '';
+  services.journald.settings.Journal = {
+    RuntimeMaxUse = "64M";
+    SystemMaxUse = "1G";
+  };
 
   # Disk health (SMART) for monitoring. Alerts: nixlab.disks in
   # core/monitoring/rules.nix.
@@ -30,10 +30,10 @@ in
   services.avahi = {
     enable = true;
     nssmdns4 = true;
-    publish = {
-      enable = true;
-      addresses = true;
-      workstation = true;
+    settings.publish = {
+      "disable-publishing" = false;
+      "publish-addresses" = true;
+      "publish-workstation" = true;
     };
   };
 }

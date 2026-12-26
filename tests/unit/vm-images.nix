@@ -157,4 +157,52 @@ in
         } == [ ]
       ) "a chart's test pod pulls nothing (it never runs)")
     ];
+
+  # A digest never changes what it names, so pinChartImages (run by every
+  # app's objects: modules/k8s/nixidy.nix pin-chart-images) also sets
+  # imagePullPolicy = "IfNotPresent" on a container it leaves pinned by
+  # digest, unless the container already set its own - without it,
+  # Kubernetes' own default for a floating tag (or no tag at all) is
+  # Always, so an airgapped node keeps re-pulling an image it already has
+  # (ImagePullBackOff).
+  pin-pull-policy =
+    let
+      inherit (imagesLib) pinChartImages images;
+      deployment = containers: {
+        kind = "Deployment";
+        spec.template.spec.containers = containers;
+      };
+      containerOf =
+        containers: lib.head (pinChartImages (deployment containers)).spec.template.spec.containers;
+    in
+    expect "pin-pull-policy" [
+      (is (
+        (containerOf [
+          {
+            name = "a";
+            image = images.curl-jq;
+          }
+        ]).imagePullPolicy == "IfNotPresent"
+      ) "already pinned by digest (its own tag is still \"latest\"): pulled once")
+      (is (
+        (containerOf [
+          {
+            name = "a";
+            image = images.curl-jq;
+            imagePullPolicy = "Always";
+          }
+        ]).imagePullPolicy == "Always"
+      ) "an explicit policy of its own stays, digest or not")
+      (is (
+        !(
+          (containerOf [
+            {
+              name = "a";
+              image = "docker.io/longhornio/longhorn-manager:v9.9.9";
+            }
+          ])
+            ? imagePullPolicy
+        )
+      ) "runs by tag (byDigest = false): no digest to pin, so no policy forced either")
+    ];
 }

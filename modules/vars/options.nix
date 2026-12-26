@@ -87,19 +87,6 @@ let
       inherit description;
     };
 
-  # Without Kubernetes, the node a core service runs on (docs: Without
-  # Kubernetes, Placing the core services). With Kubernetes, k3s schedules
-  # it: setting one is a warning (modules/vars/default.nix).
-  coreNode =
-    what: role:
-    mkOption {
-      type = types.nullOr types.str;
-      default = null;
-      defaultText = literalExpression "the first master (by hostname)";
-      example = "worker1";
-      description = "Without Kubernetes: the node that runs ${what}, by its key in nodes or its hostname (default: the first master). ${role} Ignored with Kubernetes (k3s schedules it), with a warning.";
-    };
-
   # A string the type checks, described by what it must look like.
   checkedStr =
     description: check:
@@ -108,13 +95,6 @@ let
       inherit description;
     };
   ipv4 = checkedStr "IPv4 address (like 192.168.1.10)" net.isIPv4;
-  nullIPv4 =
-    description:
-    mkOption {
-      type = types.nullOr ipv4;
-      default = null;
-      inherit description;
-    };
 
   # Who can reach an app or page (docs: Adding Apps, "Who can reach an app").
   exposureType = types.enum [
@@ -123,50 +103,6 @@ let
     "vpn"
     "none"
   ];
-
-  # A platform web UI's route (docs: Services, "The platform's web UIs"):
-  # `what` at https://<host>.<domain>, on Kubernetes. `unauthenticated`: it
-  # has no login of its own (Longhorn, Prometheus, Alertmanager), so it gets
-  # nixlab's login (sso.enable) and is never public without it
-  # (modules/vars/derived.nix webUis).
-  webUi =
-    {
-      what,
-      host,
-      unauthenticated,
-    }:
-    section
-      "${what} at https://${host}.<domain> (on Kubernetes; docs: Services, \"The platform's web UIs\")."
-      (
-        {
-          enable = enable "Route it." true;
-          exposure = mkOption {
-            type = types.nullOr exposureType;
-            default = null;
-            description =
-              "Who can reach it: \"lan\" (your LAN and the VPN), \"vpn\" (only VPN users), \"public\" (anyone) or \"none\" (no route). Default: "
-              + (
-                if unauthenticated then
-                  "\"lan\" behind the login with single sign-on (sso.enable, with Traefik), otherwise \"vpn\" for the admin group (\"none\" without the VPN). Never \"public\" without the login: it has no login of its own."
-                else
-                  "\"lan\" (it has its own login); with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\" for the admin group (\"none\" without the VPN)."
-              );
-          };
-          vpnGroups = mkOption {
-            type = types.nullOr (types.listOf types.str);
-            default = null;
-            example = [ "admin" ];
-            description = "With exposure = \"vpn\": only these VPN groups' users get in. Default: [ \"admin\" ].";
-          };
-        }
-        // lib.optionalAttrs unauthenticated {
-          login = mkOption {
-            type = types.nullOr types.bool;
-            default = null;
-            description = "Behind nixlab's login (with exposure \"lan\" or \"public\"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.";
-          };
-        }
-      );
 
   node = types.submodule {
     options = {
@@ -224,6 +160,30 @@ let
   };
 in
 {
+  # The backups aspect's own settings (backups.*), the DNS aspect's
+  # (dns.enable, dns.node, dns.provider, dns.dnssec, dns.address), the
+  # gateway's (gateway.node, gateway.address, gateway.implementation),
+  # monitoring's (monitoring.enable, .node, .flavor, .prometheus.ui,
+  # .alertmanager.ui, .retention, .storage, .alerts), single sign-on's
+  # (sso.enable, sso.provider, sso.clients), the storage aspect's
+  # (storage.enable, storage.longhorn.*) and the VPN's (vpn.enable,
+  # vpn.node, vpn.address, vpn.subnet, vpn.groups): each declared in its
+  # own folder, not here
+  # (docs/architecture-direction.md, "One folder per feature"). The GitOps
+  # engine's (gitops.enable, gitops.engine, gitops.ui) and the network
+  # stack's (network.stack) are the same, under modules/k8s/backends/
+  # (Kubernetes backends, not core services).
+  imports = [
+    ../core/backups/options.nix
+    ../core/dns/options.nix
+    ../core/gateway/options.nix
+    ../core/monitoring/options.nix
+    ../core/sso/options.nix
+    ../core/storage/options.nix
+    ../core/vpn/options.nix
+    ../k8s/backends/gitops/options.nix
+    ../k8s/backends/network/options.nix
+  ];
   options = {
     username = mkOption {
       type = types.str;
@@ -437,26 +397,6 @@ in
               };
         };
 
-    gitops = section "How the manifests reach the cluster." {
-      enable = mkOption {
-        type = types.bool;
-        default = !single && kube;
-        defaultText = literalExpression ''profile != "single"'';
-        description = "A GitOps controller deploys from the rendered branch. Off: k3s applies nixlab's manifests itself.";
-      };
-      engine = mkOption {
-        # k8s/backends/gitops's engines.
-        type = types.enum (lib.attrNames nixlab.interfaces.modules.gitops.engines);
-        default = "argocd";
-        description = "The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).";
-      };
-      ui = webUi {
-        what = "Argo CD's web UI";
-        host = "argocd";
-        unauthenticated = false;
-      };
-    };
-
     metallb = section "MetalLB: fixed LAN addresses for services." {
       enable = mkOption {
         type = types.bool;
@@ -465,48 +405,14 @@ in
         description = "Off: k3s' own load balancer (or Cilium's, with network.stack = \"cilium\"), on the nodes' addresses.";
       };
     };
-    longhorn = section "Longhorn: volumes replicated across nodes." {
-      enable = mkOption {
-        type = types.bool;
-        default = !single && kube;
-        defaultText = literalExpression ''profile != "single" && kubernetes.enable'';
-        description = "Off: k3s' local-path storage (a volume lives on one node).";
-      };
-      autoUpdate = mkOption {
-        type = types.bool;
-        default = true;
-        description = "With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.";
-      };
-      ui = webUi {
-        what = "Longhorn's web UI (volumes and backups: it can delete them)";
-        host = "longhorn";
-        unauthenticated = true;
-      };
-    };
-    gateway =
-      section
-        "Without Kubernetes: the gateway (Caddy), which serves every native app at https://<app>.<domain> (docs: Without Kubernetes)."
-        {
-          node = coreNode "the gateway (Caddy, with the status page, DDNS and the tunnel's client)" "Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.<name>.address).";
-        };
+    # storage.enable and storage.longhorn.*: the storage aspect's own
+    # settings, declared in modules/core/storage/options.nix (imported
+    # above), not here.
+    # gateway.node, gateway.address and gateway.implementation: the
+    # gateway aspect's own settings, declared in
+    # modules/core/gateway/options.nix (imported above), not here.
     ingress = section "The gateway (Gateway API): https://<app>.<domain>." {
       enable = withKube "Route apps through the gateway.";
-      implementation = mkOption {
-        type = types.enum [
-          "traefik"
-          "cilium"
-        ];
-        default = "traefik";
-        description = "What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = \"cilium\"; not with the edge proxy). See modules/k8s/platform/core/gateway.nix.";
-      };
-    };
-    network = section "The pod network and how services get LAN addresses." {
-      stack = mkOption {
-        # k8s/backends/network's stacks.
-        type = types.enum (lib.attrNames nixlab.interfaces.modules.network.stacks);
-        default = "flannel";
-        description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.";
-      };
     };
     networkPolicies =
       section
@@ -528,29 +434,9 @@ in
             };
           };
     };
-    pihole = section "Pi-hole: LAN DNS with ad blocking." {
-      enable = withKube "Run Pi-hole (off: VPN clients use upstreamDns).";
-      node = coreNode "Pi-hole" "Your devices and VPN clients use it as their DNS server: it needs its fixed address (nodes.<name>.address).";
-    };
-    vpn = section "The WireGuard VPN." {
-      enable = withKube "Run the VPN.";
-      node = coreNode "WireGuard" "Your router forwards UDP 51820 to it: a node set here needs its fixed address (nodes.<name>.address). VPN-only apps need it on the gateway's node.";
-      subnet = mkOption {
-        type = checkedStr "/24 subnet (like \"10.0.100.0/24\")" (
-          s: net.isNetwork s && (net.parseCidr s).prefixLength == 24
-        );
-        default = "10.0.100.0/24";
-        description = "The VPN's own addresses, a /24: the server is .1, users get .2 to .254.";
-      };
-      groups = mkOption {
-        type = types.attrsOf (types.attrsOf types.anything);
-        default = { };
-        example = {
-          work.allowedNetworks = [ "192.168.1.0/24" ];
-        };
-        description = "VPN groups of your own, and changes to nixlab's (admin, family, friends, guests): allowedNetworks, ... (docs: WireGuard).";
-      };
-    };
+    # vpn.enable, vpn.node, vpn.address, vpn.subnet and vpn.groups: the
+    # VPN's own settings, declared in modules/core/vpn/options.nix
+    # (imported above), not here.
     wireguardUsers = mkOption {
       type = types.attrsOf (
         # Only these settings: a misspelled one (enable for enabled) is a
@@ -602,18 +488,9 @@ in
       subnet = str "The LAN, e.g. for the VPN's \"family\" group." "192.168.1.0/24";
       restrictClusterPorts = enable "The ports the nodes use among themselves (the Kubernetes API, kubelet, flannel's VXLAN, MetalLB, NodePorts) answer only lan.subnet; SSH stays open. Recommended once lan.subnet is right (a wrong one cuts the nodes apart)." false;
     };
-    dns =
-      section
-        "The lab's DNS server: which one runs (pihole.enable turns it on, pihole.node and piholeIp place it, whichever it is)."
-        {
-          provider = mkOption {
-            # core/dns/'s providers.
-            type = types.enum (lib.attrNames nixlab.interfaces.modules.core-dns.providers);
-            default = "pihole";
-            description = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.";
-          };
-          dnssec = enable "Validate DNSSEC on upstream (forwarded) lookups. One meaning for every provider (core/dns/'s own `dnssec` capability, docs/choices.md): Pi-hole, AdGuard Home and Technitium DNS Server each map it to their own validation setting (dns.dnssec in pihole.toml, dns.enable_dnssec, dnssecValidation); Blocky has no DNSSEC validation support at all, so the setting has no effect with it. On by default for the three that can: turn it off only if upstreamDns itself doesn't fully support DNSSEC (EDNS, DS/DNSKEY) - a forwarder that doesn't will make every forwarded lookup SERVFAIL, not just signed ones (DNSSEC validation support, TechnitiumSoftware/DnsServer's own wiki: it validates independently even behind a forwarder, never just trusting its AD bit)." true;
-        };
+    # dns.enable, dns.node, dns.provider, dns.dnssec and dns.address: the
+    # DNS aspect's own settings, declared in modules/core/dns/options.nix
+    # (imported above), not here.
     upstreamDns = mkOption {
       # (Empty, the VPN's clients would get no DNS server without Pi-hole.)
       type = checkedStr "DNS server's address (like 192.168.1.1)" (s: s != "");
@@ -621,13 +498,10 @@ in
       description = "The DNS server behind Pi-hole, usually your router (without Pi-hole, the VPN's).";
     };
     metallbPool = str "MetalLB's address pool: in your LAN, outside your DHCP range." "";
-    piholeIp = nullIPv4 "Pi-hole's address (from the MetalLB pool).";
-    wireguardIp = nullIPv4 "The VPN's address (from the MetalLB pool).";
-    nginxIp = nullIPv4 "The gateway's address (from the MetalLB pool): every app's HTTPS.";
     lanGatewayIp = mkOption {
       type = types.nullOr ipv4;
       default = null;
-      description = "With Cilium's gateway (ingress.implementation = \"cilium\"): the address of the second gateway that serves the lan apps (exposure = \"lan\"), only to your LAN and the VPN. From the pool, and not forwarded by your router.";
+      description = "With Cilium's gateway (gateway.implementation = \"cilium\"): the address of the second gateway that serves the lan apps (exposure = \"lan\"), only to your LAN and the VPN. From the pool, and not forwarded by your router.";
     };
 
     gitRepository = mkOption {
@@ -672,26 +546,9 @@ in
             description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone), \"vpn\" (only VPN users) or \"none\" (no route).";
           };
         };
-    sso = section "Single sign-on (OIDC) at https://auth.<domain> (docs: SSO)." {
-      enable = enable "Run single sign-on." false;
-      provider = mkOption {
-        # core/sso/'s providers.
-        type = types.enum (lib.attrNames nixlab.interfaces.modules.core-sso.providers);
-        default = "dex";
-        description = "Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only), Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native) or Kanidm (the same, with passkeys as a credential of their own, every OIDC client public). Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
-      };
-      clients = mkOption {
-        type = types.listOf (types.attrsOf types.anything);
-        default = [ ];
-        example = [
-          {
-            id = "grafana";
-            redirectURIs = [ "https://grafana.example.org/login/generic_oauth" ];
-          }
-        ];
-        description = "OIDC clients of your own apps: { id; name ? id; redirectURIs; public ? false; namespace ? id; }. One that isn't public gets a generated secret, in the Secret sso-<id> (key client-secret) in its namespace.";
-      };
-    };
+    # sso.enable, sso.provider, sso.clients and sso.requireMfa: single
+    # sign-on's own settings, declared in modules/core/sso/options.nix
+    # (imported above), not here.
     edge =
       section
         "The edge proxy: HAProxy in front of the gateway, sharing port 443 by TLS server name and forwarding TCP ports."
@@ -713,64 +570,8 @@ in
           };
         };
 
-    backups = section "Backups of the volumes (docs: Backups)." {
-      enable = enable "Back up every Longhorn volume." false;
-      target = str "Where Longhorn backs up to: s3://<bucket>@<region>/<path> or nfs://<host>:/<path>." "";
-      s3Endpoint = str "An S3-compatible service's endpoint for the target (empty: AWS)." "";
-      schedule = str "When Longhorn backs up (cron, in the nodes' time zone)." "0 2 * * *";
-      retain = count "How many backups of each volume Longhorn keeps." 14;
-      dumpSchedule = str "When databases are dumped (pg_dump) for the backup (cron, in the nodes' time zone)." "30 1 * * *";
-      offsite = section "A copy of an nfs:// target's backups in S3." {
-        enable = enable "Copy the backups off-site." false;
-        target = str "Where to: s3://<bucket>@<region>/<path>." "";
-        s3Endpoint = str "An S3-compatible service's endpoint for it (empty: AWS)." "";
-        schedule = str "When (cron, in the nodes' time zone)." "0 5 * * *";
-      };
-      appendOnly = enable "The cluster's S3 keys can't delete backups: create backup_s3_* without delete rights (docs: Backups), and old backups are pruned from the master, with a second key (backup_prune_s3_*) the cluster never gets. Needs an nfs:// target if Longhorn backs up (it prunes its own backups)." false;
-      immutable =
-        section "Object Lock on the bucket (docs: Backups): you turn it on when you create the bucket."
-          {
-            days = count "How long each object version is locked (0: no Object Lock). The off-site copy sets it on what it uploads; for the rest it's the bucket's default retention." 0;
-          };
-      etcd =
-        section
-          "The control plane's snapshots (k3s' etcd) to the S3 target (or the off-site one), under <path>/etcd. Masters with etcd only (not profile = \"single\": SQLite)."
-          {
-            enable = enable "Take them when backups (or per-app backups) go to S3." true;
-            schedule = str "When (cron, in the nodes' time zone)." "0 */6 * * *";
-            retain = count "How many snapshots of each master the bucket keeps." 28;
-          };
-      maintenance =
-        section
-          "The master's backup maintenance: checks the repositories (restic check), counts what's off-site, and with appendOnly prunes."
-          {
-            schedule = str "When (systemd calendar, in the nodes' time zone): after the nightly backups and upgrades." "*-*-* 07:00:00";
-          };
-      apps =
-        section
-          "Per-app backups: each app's volumes on their own, with restic, to the S3 target (or the off-site one). Independent of Longhorn's (backups.enable), so they work on one machine too."
-          {
-            enable = enable "Back up each app's volumes." false;
-            schedule = str "When (cron, UTC: unlike the others, not the nodes' time zone)." "15 2 * * *";
-            retain = section "Which backups are kept." {
-              within = str "Every backup of this last stretch (a restore as of an earlier one the same day needs it)." "7d";
-              daily = count "The newest of each of this many days." 7;
-              weekly = count "Of weeks." 4;
-              monthly = count "Of months." 6;
-            };
-            volumes = mkOption {
-              type = types.listOf (
-                types.strMatching "[a-z0-9-]+/[a-z0-9.-]+"
-                // {
-                  description = "<namespace>/<claim>";
-                }
-              );
-              default = [ ];
-              example = [ "media/jellyfin-config" ];
-              description = "More volumes than the apps' own: <namespace>/<claim>.";
-            };
-          };
-    };
+    # backups.*: the backups aspect's own settings, declared in
+    # modules/core/backups/options.nix (imported above), not here.
     cleanup =
       section
         "What a removed app leaves behind: its volumes and backups. Unused namespaces nixlab made, and Pi-hole records of names no route has, go by themselves."
@@ -790,64 +591,9 @@ in
                 afterDays = days "How old a removed app's newest backup is before its backups may be deleted." 30;
               };
         };
-    monitoring = section "Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring)." {
-      enable = enable "Run monitoring." false;
-      node = coreNode "Prometheus and Alertmanager" "It scrapes every node's exporters, which accept its address only.";
-      flavor = mkOption {
-        type = types.enum [
-          "light"
-          "full"
-        ];
-        default = "light";
-        description = "\"light\" (Prometheus and Alertmanager, ~0.5 GB RAM) or \"full\" (adds the operator and Grafana, ~1.5 GB).";
-      };
-      prometheus.ui = webUi {
-        what = "Prometheus' web UI (queries, targets, rules)";
-        host = "prometheus";
-        unauthenticated = true;
-      };
-      alertmanager.ui = webUi {
-        what = "Alertmanager's web UI (alerts and silences: it can silence them)";
-        host = "alertmanager";
-        unauthenticated = true;
-      };
-      retention = str "How long Prometheus keeps metrics." "15d";
-      storage = str "Prometheus' volume size." "20Gi";
-      alerts = section "Where alerts go (docs: Monitoring)." {
-        telegram = section "A Telegram chat." {
-          enable = enable "Send alerts there." false;
-          chatId = mkOption {
-            # (Alertmanager takes a number only: a string would make it
-            # refuse its whole configuration.)
-            type = types.int;
-            default = 0;
-            example = 123456789;
-            description = "The chat's ID, a number (a group's is negative). Needed with enable.";
-          };
-        };
-        discord = section "A Discord channel (its webhook in the secrets)." {
-          enable = enable "Send alerts there." false;
-        };
-        email = section "Email." {
-          enable = enable "Send alerts there." false;
-          to = str "To this address." "";
-          from = str "From this address." "";
-          smarthost = str "Through this SMTP server, host:port." "";
-          username = str "Its login." "";
-        };
-        webhook = section "A webhook (its URL in the secrets)." {
-          enable = enable "Send alerts there." false;
-        };
-        ntfy = section "An ntfy topic (its URL in the secrets)." {
-          enable = enable "Send alerts there." false;
-        };
-        deadMansSwitch =
-          section "A dead man's switch: an always-firing alert to a service that warns when it stops."
-            {
-              enable = enable "Send it." false;
-            };
-      };
-    };
+    # monitoring.enable, .node, .flavor, .prometheus.ui, .alertmanager.ui,
+    # .retention, .storage and .alerts: monitoring's own settings, declared
+    # in modules/core/monitoring/options.nix (imported above), not here.
     autoUpgrade = section "Upgrades of the nodes from gitRepository (docs: Updates)." {
       enable = enable "Upgrade the nodes from main of gitRepository." true;
       mode = mkOption {

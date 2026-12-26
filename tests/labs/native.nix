@@ -20,7 +20,7 @@ let
     profile = "single";
     kubernetes.enable = false;
     cloudflare.enable = false;
-    pihole.enable = false;
+    dns.enable = false;
   };
 
   nativeAppVm = {

@@ -375,14 +375,14 @@ in
       (is (
         (k8sVars {
           kubernetes.enable = false;
-          pihole.enable = true;
+          dns.enable = true;
         }).vpn.dns == "10.0.100.1"
         &&
           (k8sVars {
             kubernetes.enable = false;
-            pihole.enable = false;
+            dns.enable = false;
           }).vpn.dns == baseVars.upstreamDns
-        && (k8sVars { }).vpn.dns == baseVars.piholeIp
+        && (k8sVars { }).vpn.dns == baseVars.dns.address
       ) "VPN clients' DNS natively: the master's Pi-hole at the VPN address, else upstreamDns")
       (is (lib.hasInfix "-s 10.0.100.3/32 -d 10.0.100.1 -p udp --dport 53 -j ACCEPT" up) "restricted peers reach their DNS server (here the master's Pi-hole, at the VPN address)")
     ];

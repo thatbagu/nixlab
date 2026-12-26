@@ -136,8 +136,6 @@ rec {
     name = "wireguard";
     # Pinned to a digest so the image can't change without a commit.
     image = images.wireguard;
-    # Pinned by digest; also covers digest-stripped references (offline tests).
-    imagePullPolicy = "IfNotPresent";
     env = [
       {
         name = "PUID";

@@ -535,4 +535,84 @@ in
         apps.forgejo.sso = true;
       }) "apps.<name>.sso = true natively is refused (Kubernetes only)")
     ];
+
+  # Catalog single sign-on, natively (PLAN 2g.A1): a provider with a native
+  # deployment (Authelia, core/sso/'s capabilities.native) accepts a native
+  # catalog app's OIDC client the same way Kubernetes does; one that
+  # doesn't (Dex) refuses with an accurate message naming itself, never a
+  # hardcoded "Dex" (the bug this fixes: modules/apps/catalog.nix's own
+  # ssoErrorsOf used to blame Dex even with sso.provider = "authelia").
+  sso-native-apps =
+    let
+      catalogOf =
+        o:
+        import ../../modules/apps/catalog.nix {
+          inherit lib;
+          userVars = typedVars (lib.recursiveUpdate baseVars o);
+        };
+      # A fully native lab (no Kubernetes): Authelia is the only provider
+      # that can run there, so single sign-on works only with it.
+      nativeAuthelia = {
+        kubernetes.enable = false;
+        # The internal CA (no public certificate): caFile is Caddy's own
+        # native root certificate then (cloudflare.enable defaults to true,
+        # template/vars.nix; the Kubernetes-side sso-apps test above turns
+        # it off with Cloudflare on instead).
+        cloudflare.enable = false;
+        sso = {
+          enable = true;
+          provider = "authelia";
+        };
+        apps.forgejo = {
+          enable = true;
+          runtime = "native";
+          sso = true;
+        };
+      };
+      lab = catalogOf nativeAuthelia;
+      forgejoSettings = l: l.settingsOf "forgejo" nativeAuthelia.apps.forgejo;
+    in
+    expect "sso-native-apps" [
+      (is (lab.formErrors == [ ])
+        "a native-capable provider (Authelia) accepts a native catalog app's SSO: ${toString lab.formErrors}"
+      )
+      (is
+        (
+          (forgejoSettings lab).sso == {
+            issuer = "https://auth.yourdomain.example.com";
+            clientId = "forgejo";
+            secretFile = "/run/secrets/nixlab-forgejo-sso-client-secret";
+            caFile = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
+          }
+        )
+        "its client secret is sops-nix's file (never the Nix store, never a Kubernetes Secret: it isn't on Kubernetes), its CA the native gateway's own"
+      )
+      (is
+        (
+          (forgejoSettings (catalogOf (lib.recursiveUpdate nativeAuthelia { cloudflare.enable = true; })))
+          .sso.caFile == null
+        )
+        "with a public certificate (cloudflare.enable), nothing to add: the system's own bundle already trusts it"
+      )
+      (is (
+        (catalogOf (lib.recursiveUpdate nativeAuthelia { sso.provider = "dex"; })).formErrors == [
+          "apps.forgejo.sso: Dex has no native deployment (core/sso/'s capabilities.native): turn on kubernetes.enable, or set sso.provider to one that runs natively"
+        ]
+      ) "Dex can't run natively (unlike Authelia): the refusal names it, never a hardcoded provider")
+      (is
+        (
+          (catalogOf {
+            sso.enable = true;
+            apps.forgejo = {
+              enable = true;
+              runtime = "native";
+              sso = true;
+            };
+          }).formErrors == [
+            "apps.forgejo.sso: single sign-on is for apps on Kubernetes (Dex is only reachable from the cluster): remove apps.forgejo.runtime = \"native\", or the setting"
+          ]
+        )
+        "with Kubernetes on, the provider (Dex, or Authelia) only ever deploys there too: a native app still can't reach it"
+      )
+    ];
 }

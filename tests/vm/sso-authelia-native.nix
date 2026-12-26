@@ -3,7 +3,11 @@
 # authelia, unlike Dex, which can't run outside Kubernetes). One machine:
 # Caddy's forward_auth in front of an app (auth = true), Authelia itself
 # instead of oauth2-proxy (apps.<name>.auth reads the contract's
-# forwardAuth, modules/nixos/native/gateway).
+# forwardAuth, modules/core/gateway/caddy), and a real catalog app
+# (Nextcloud) as a native OIDC client of it (PLAN 2g.A1: catalog SSO
+# natively) - its secret delivered the same way (sops, never the Nix
+# store; tests/vm/secrets/k8s/nextcloud/sso-nextcloud.yaml, the same
+# fixture a Kubernetes lab with Nextcloud's SSO would decrypt).
 {
   pkgs,
   images,
@@ -36,6 +40,12 @@ let
     esc=$(printf '%s' "$hex" | sed 's/\(..\)/\\x\1/g')
     challenge=$(printf "$esc" | base64 | tr '+/' '-_' | tr -d '=\n')
   '';
+  # Nextcloud: a real catalog app, both runtimes (tier = "popular"), its
+  # own OIDC client (user_oidc) set up against the same issuer/clientId/
+  # secretFile shape as Kubernetes (catalog/nextcloud.nix's nextcloud-sso
+  # oneshot, unchanged).
+  nextcloudHost = "nextcloud.yourdomain.example.com";
+  nextcloudSecret = "/run/secrets/nixlab-nextcloud-sso-client-secret";
   lab = mkVmLab {
     overrides = nativeSingle // {
       sso = {
@@ -49,6 +59,10 @@ let
           }
         ];
       };
+      apps.nextcloud = {
+        enable = true;
+        sso = true;
+      };
     };
     replace.nodes.tmaster = soloMaster "192.168.1.1";
     extraAppModules = [ (whoamiNative { auth = true; }) ];
@@ -58,7 +72,14 @@ mkVmTest {
   name = "nixlab-sso-authelia-native";
   inherit lab;
   node = {
-    imports = [ (vmNode lab "tmaster" { cores = 2; }) ];
+    imports = [
+      (vmNode lab "tmaster" {
+        cores = 2;
+        memory = 4096;
+        diskSize = 8192;
+        persist = 4096;
+      })
+    ];
     virtualisation.oci-containers.containers.whoami.imageFile = images.vm-native-app.whoami;
     environment.systemPackages = [
       pkgs.curl
@@ -142,9 +163,49 @@ mkVmTest {
         }
       ];
     }
+    {
+      name = "a native catalog app (Nextcloud) is a real OIDC client of native Authelia";
+      steps = [
+        {
+          desc = "nextcloud-sso: a oneshot, no RemainAfterExit (it's \"inactive\" again once done, as forgejo-admin's is: waitForUnit would fail on that), so wait for its Result instead";
+          waitUntil = "[ \"$(systemctl show -P Result nextcloud-sso.service)\" = success ]";
+          timeout = 600;
+        }
+        {
+          desc = "Nextcloud's own \"VPN\" login provider was set up with its real issuer, client id and secret (the same occ call as on Kubernetes; a quiet failure would still leave the unit \"successful\", so the journal is checked instead)";
+          succeed = "! journalctl -u nextcloud-sso --no-pager | grep -q \"Couldn't set up the VPN login provider\"";
+        }
+        {
+          desc = "the real catalog client (nextcloud) gets a token too: its generated secret, delivered the same way (sops, never the Nix store) a Kubernetes lab's Secret would be, is accepted by Authelia, with alice's session";
+          succeed = ''
+            secret=$(cat ${nextcloudSecret})
+            redirect="https://${nextcloudHost}/index.php/apps/user_oidc/code"
+            enc=$(jq -rn --arg v "$redirect" '$v|@uri')
+            code=""
+            url="https://${authHost}/api/oidc/authorization?client_id=nextcloud&redirect_uri=$enc&response_type=code&scope=openid+profile+email&state=ncteststate"
+            for _ in 1 2 3 4 5; do
+              next=$(${curl "-b /tmp/jar -o /dev/null -w '%{redirect_url}'"} "$url")
+              case "$next" in
+                "$redirect"*) code=$(echo "$next" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p'); break ;;
+                "") echo "no redirect from $url" >&2; exit 1 ;;
+                *) url=$next ;;
+              esac
+            done
+            [ -n "$code" ] || { echo "no authorization code" >&2; exit 1; }
+            # A confidential client (unlike vm-test, public): Authelia's
+            # default token_endpoint_auth_method is client_secret_basic
+            # (HTTP Basic, "nextcloud:$secret"), not client_secret_post.
+            token=$(${curl "-u nextcloud:$secret -X POST -d grant_type=authorization_code -d code=$code -d redirect_uri=$redirect"} https://${authHost}/api/oidc/token | jq -r .id_token)
+            [ -n "$token" ] && [ "$token" != null ]
+          '';
+          timeout = 180;
+        }
+      ];
+    }
   ];
 
   onFailure = [
     "journalctl -u authelia-main -u authelia-config -u caddy --no-pager | tail -80"
+    "journalctl -u nextcloud-setup -u nextcloud-sso -u phpfpm-nextcloud -u postgresql --no-pager | tail -80"
   ];
 }

@@ -8,6 +8,11 @@
 #   ddns        Cloudflare DDNS, the same in both runtimes (ddns.nix)
 #   cron        cron schedules as systemd calendars (cron.nix)
 #   nativeState where a native NixOS-module app keeps its state (native-state.nix)
+#   modulesIn   a folder's modules, flatly, lexically sorted, "_"-prefixed
+#               names skipped (helpers/modules-in.nix): nixidy.nix's
+#               platform/core/ and apps/ (node.nix imports it directly -
+#               its own `imports` can't always read this argument: see its
+#               own comment)
 #   handover    an app's data between its runtimes: names, scripts (modules/apps/handover)
 #   images      the images nixlab runs, and yours (pins/default.nix), imageParts;
 #               hasImages, pinChartImages: a chart's objects' images by
@@ -21,6 +26,8 @@
 #   leftovers   how nixlab marks what it made, to tidy up after (leftovers.nix)
 #   names, net, attrs, strings: generic helpers for names, addresses,
 #               attribute sets and strings (names.nix, net.nix, ...)
+#   order       the explicit merge-order bands for an order-sensitive
+#               `lines` option written from several files (helpers/order.nix)
 #   webApp, app, composeApp, chartApp, database, ...: apps on the platform
 #               (apps/), given the settings (userVars)
 #   interfaces      the core services behind one, and the Kubernetes
@@ -68,6 +75,7 @@ let
   ddns = import ./network/ddns.nix { inherit lib; };
   cron = import ./network/cron.nix { inherit lib; };
   nativeState = import ./cluster/native-state.nix { inherit lib; };
+  modulesIn = import ./helpers/modules-in.nix { inherit lib; };
   inherit (import ./images.nix { inherit lib userPinsDir; })
     images
     imageParts
@@ -115,6 +123,7 @@ let
   net = import ./network/net.nix { inherit lib; };
   attrs = import ./helpers/attrs.nix { inherit lib; };
   strings = import ./helpers/strings.nix { inherit lib; };
+  order = import ./helpers/order.nix;
   platformServices = import ./cluster/platform-services.nix;
 in
 {
@@ -125,6 +134,7 @@ in
     ddns
     cron
     nativeState
+    modulesIn
     handover
     catalog
     images
@@ -138,6 +148,7 @@ in
     net
     attrs
     strings
+    order
     platformServices
     interfaces
     ;

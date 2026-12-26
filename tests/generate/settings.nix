@@ -31,10 +31,9 @@
 
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
-  nixlab = import ../../lib {
-    inherit lib;
-    inherit (nixlabDeps) handover interfaces;
-  };
+  # options.nix's aspect enums read nixlab.core: nixlabDeps' own nixlab
+  # already has it (tests/nixlab-deps.nix).
+  inherit (nixlabDeps) nixlab;
 
   # The typed options (modules/vars/options.nix), read with no lab (no
   # mkNixlab, no catalog beyond nixlab's own): just their declarations.
@@ -136,7 +135,7 @@ let
     "network-stack" = "cilium";
     "kubernetes-enable" = "no-kubernetes-multi";
     "gitops-engine" = "flux";
-    "longhorn-enable" = "local-storage";
+    "storage-enable" = "local-storage";
     "gitops-enable" = "no-gitops";
     "cloudflare-enable" = "no-cloudflare";
     "nas-enable" = "nas";
@@ -146,7 +145,7 @@ let
     "network-stack" = "cilium";
     "kubernetes-enable" = false;
     "gitops-engine" = "flux";
-    "longhorn-enable" = false;
+    "storage-enable" = false;
     "gitops-enable" = false;
     "cloudflare-enable" = false;
     "nas-enable" = true;
@@ -157,9 +156,9 @@ let
   skipped = {
     "backups-appendOnly" =
       "needs backups.apps.enable or backups.enable with backups.offsite.enable (assertion/backups-appendonly-protect)";
-    "ingress-implementation" =
+    "gateway-implementation" =
       "\"cilium\" alone is refused: it needs network.stack = \"cilium\" too (assertion/ingress-cilium-needs-network)";
-    "longhorn-ui-login" = "needs sso.enable (assertion/longhorn-ui-login-needs-sso)";
+    "storage-longhorn-ui-login" = "needs sso.enable (assertion/storage-longhorn-ui-login-needs-sso)";
     "tunnel-enable" = "needs tunnel.server (assertion/tunnel-needs-server)";
   };
 
@@ -182,7 +181,7 @@ let
         };
       };
     };
-    "longhorn-ui-exposure".value = "lan";
+    "storage-longhorn-ui-exposure".value = "lan";
     "monitoring-prometheus-ui-exposure".value = "lan";
     "monitoring-alertmanager-ui-exposure".value = "lan";
     "metallb-enable" = {
@@ -255,7 +254,7 @@ let
       nodes.tmaster.address = "192.168.1.1";
       nodes.tworker.address = "192.168.1.2";
     };
-    localStorage.longhorn.enable = false;
+    localStorage.storage.enable = false;
     cilium = {
       network.stack = "cilium";
       nodes.tmaster.address = "192.168.1.10";
@@ -324,15 +323,15 @@ let
       message = "needs the first master's fixed address";
     };
     ingress-cilium-needs-network = {
-      args.overrides.ingress.implementation = "cilium";
+      args.overrides.gateway.implementation = "cilium";
       message = "needs network.stack = \"cilium\"";
     };
     edge-cilium-conflict = {
       args.overrides = {
         edge.enable = true;
-        ingress.implementation = "cilium";
+        gateway.implementation = "cilium";
       };
-      message = "doesn't work with ingress.implementation = \"cilium\"";
+      message = "doesn't work with gateway.implementation = \"cilium\"";
     };
     signal-proxy-needs-ingress = {
       args.overrides = {
@@ -368,12 +367,12 @@ let
     statuspage-needs-ingress = {
       skip = "the same `need` helper as edge-needs-ingress and signal-proxy-needs-ingress, already exercised there";
     };
-    backups-enable-needs-longhorn = {
+    backups-enable-needs-storage = {
       args.overrides = {
         backups.enable = true;
-        longhorn.enable = false;
+        storage.enable = false;
       };
-      message = "backups.enable needs longhorn.enable = true";
+      message = "backups.enable needs storage.enable = true";
     };
     backups-target-format = {
       args.overrides = {
@@ -421,8 +420,8 @@ let
       };
       message = "sso.enable needs certManager.enable = true";
     };
-    longhorn-ui-login-needs-sso = {
-      args.overrides.longhorn.ui.login = true;
+    storage-longhorn-ui-login-needs-sso = {
+      args.overrides.storage.longhorn.ui.login = true;
       message = "needs single sign-on (sso.enable = true)";
     };
     single-one-node = {
@@ -437,16 +436,16 @@ let
       message = "give the node its fixed address";
     };
     nginxip-needed = {
-      args.overrides.nginxIp = null;
-      message = "nginxIp: give the gateway its address";
+      args.overrides.gateway.address = null;
+      message = "gateway.address: give the gateway its address";
     };
-    piholeip-needed = {
-      args.overrides.piholeIp = null;
-      message = "piholeIp: give Pi-hole its address";
+    dns-address-needed = {
+      args.overrides.dns.address = null;
+      message = "dns.address: give the DNS server its address";
     };
     wireguardip-needed = {
-      args.overrides.wireguardIp = null;
-      message = "wireguardIp: give the VPN its address";
+      args.overrides.vpn.address = null;
+      message = "vpn.address: give the VPN its address";
     };
     rebootwindow-equal = {
       args.overrides.autoUpgrade.rebootWindow = {
@@ -470,8 +469,8 @@ let
       message = "serves it only through the VPN, which is off";
     };
     lan-gateway-ip-collision = {
-      args.overrides.lanGatewayIp = baseVars.nginxIp;
-      message = "is also nginxIp";
+      args.overrides.lanGatewayIp = baseVars.gateway.address;
+      message = "is also gateway.address";
     };
     ups-node-invalid = {
       args.overrides.ups = {

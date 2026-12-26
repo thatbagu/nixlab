@@ -10,7 +10,7 @@
 # sets it, and every app's host must send it back). Only with Traefik (its
 # CRD provider reads the middleware).
 # Without Kubernetes the gateway's node runs the same login, the same way
-# (modules/nixos/native/gateway: Caddy's forward_auth): here, only
+# (modules/core/gateway/caddy: Caddy's forward_auth): here, only
 # oauth2-proxy's Secret is declared, for `nixlab secrets`, and only without
 # a provider's own forward-auth.
 {
@@ -137,8 +137,8 @@ in
             {
               # The login is a Traefik forward-auth middleware: Cilium's gateway
               # can't resolve it, and the protected routes would fail.
-              assertion = vars.ingressImplementation == "traefik";
-              message = "nixlab: apps use auth = true, which needs ingress.implementation = \"traefik\" (the login is a Traefik middleware); with Cilium's gateway, reach those apps over the VPN instead.";
+              assertion = vars.gatewayImplementation == "traefik";
+              message = "nixlab: apps use auth = true, which needs gateway.implementation = \"traefik\" (the login is a Traefik middleware); with Cilium's gateway, reach those apps over the VPN instead.";
             }
             {
               assertion = usingProvider || cfg.provider != "oidc" || cfg.oidcIssuer != "";

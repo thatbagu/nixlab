@@ -9,7 +9,7 @@
 
 let
   on = vars.networkStack == "cilium";
-  gateway = vars.layers.ingress && vars.ingressImplementation == "cilium";
+  gateway = vars.layers.ingress && vars.gatewayImplementation == "cilium";
   # With monitoring: the agents' metrics (port 9962), among them the
   # packets isolation refused (cilium_drop_count_total, reason "Policy
   # denied"), for NetworkPolicyDrops and nixlab status. The light flavor's
@@ -52,7 +52,7 @@ in
           qps = 20;
           burst = 40;
         };
-        # A change to Cilium's settings (e.g. ingress.implementation turning
+        # A change to Cilium's settings (e.g. gateway.implementation turning
         # its Gateway API on) restarts the operator and the agents, which
         # read them only at start; otherwise it waits for a reboot.
         operator = {
@@ -60,7 +60,7 @@ in
           rollOutPods = true;
         };
         rollOutCiliumPods = true;
-        # The Gateway API (ingress.implementation = "cilium"). Its
+        # The Gateway API (gateway.implementation = "cilium"). Its
         # GatewayClass comes with the Gateway (platform/core/gateway.nix):
         # this app goes first, before the Gateway API's CRDs.
         gatewayAPI = {

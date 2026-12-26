@@ -65,7 +65,7 @@ let
       nodeAddresses = lib.catAttrs "address" (lib.attrValues userVars.nodes);
       candidates =
         lib.optional (derived.layers.ingress && derived.edge.tcp == { }) {
-          ip = derived.ipPools.nginxExternal;
+          ip = derived.ipPools.gateway;
           what = if derived.edge.enable then "the edge proxy" else "the gateway";
         }
         ++ lib.optional derived.layers.ingress {
@@ -114,7 +114,7 @@ let
       else
         null;
     longhornBackups =
-      if derived.layers.longhorn && b.enable then
+      if derived.layers.storage && b.enable then
         {
           inherit (cleanup.backups) delete afterDays;
           immutable = b.immutable.days > 0;
@@ -138,7 +138,7 @@ let
   };
   # A DNS server that keeps ExternalDNS' records after their route goes
   # (core/dns recordsCleanup), running.
-  dnsHere = here && derived.layers.pihole && labDns.recordsCleanup != null;
+  dnsHere = here && derived.layers.dns && labDns.recordsCleanup != null;
 
   unit = description: script: {
     inherit description;
@@ -186,7 +186,7 @@ in
       systemd.services.nixlab-dns-records = unit "Remove ${labDns.title}'s records of names no route has" tools.dnsRecords;
       systemd.timers.nixlab-dns-records = hourly;
       # The names nixlab published (only those are ever removed).
-      environment.persistence."/persist".directories = [ stateDir ];
+      nixlab.persist.directories.${stateDir} = { };
     })
   ];
 }

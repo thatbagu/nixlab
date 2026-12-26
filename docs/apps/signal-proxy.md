@@ -5,7 +5,7 @@
 
 A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare).
 
-[Homepage](https://github.com/signalapp/Signal-TLS-Proxy).
+[Homepage](https://github.com/signalapp/Signal-TLS-Proxy). Tier: **standard** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.signal-proxy.enable = true;

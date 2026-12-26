@@ -32,6 +32,12 @@ let
 in
 {
   title = "Authelia";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix).
+  description = "Your own password and a second factor (TOTP or passkeys) for single sign-on, on Kubernetes or natively.";
+  homepage = "https://www.authelia.com/";
+  # homarr-labs/dashboard-icons' svg/authelia.svg (pins/default.nix icons).
+  icon = "authelia";
   inherit service;
   capabilities = {
     native = true;
@@ -47,7 +53,7 @@ in
   issuer = derived: _clientId: "https://${derived.sso.host}";
   # Its own forward-auth endpoint (authelia.com/configuration/miscellaneous/
   # server-endpoints-authz): apps.<name>.auth (modules/k8s/apps/auth.nix,
-  # modules/nixos/native/gateway) read this instead of keeping the generic
+  # modules/core/gateway/caddy) read this instead of keeping the generic
   # oauth2-proxy, on whichever runtime is selected. `net` (lib/network/
   # net.nix's serviceUrl) comes from the caller's own `nixlab` argument
   # (nixlab.net): this file loads before nixlab is built (nixlab.interfaces,

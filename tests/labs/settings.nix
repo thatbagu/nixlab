@@ -25,11 +25,15 @@ let
   apps = env: lib.subtractLists [ "apps" "__bootstrap" ] (lib.attrNames env.config.applications);
   hasApp = env: name: lib.elem name (apps env);
   master = lab: lab.nixosConfigurations.tmaster.config;
-  # docs/catalog.md, generated from catalog/ (catalog/_page.nix).
+  # docs/catalog.md, generated from catalog/ (catalog/_page.nix): its
+  # "Built In" table, like lib/build/catalog-site.nix's own core entries,
+  # needs the platform services too (lib/cluster/platform-services.nix: a
+  # plain attrset, no args).
   catalogPage = pkgs.writeText "catalog.md" (
     import ../../catalog/_page.nix {
-      inherit lib;
+      inherit pkgs lib;
       inherit (nixlabDeps) handover interfaces;
+      platformServices = import ../../lib/cluster/platform-services.nix;
     }
   );
   # docs/platform-services.md, generated from the platform services' own
@@ -188,10 +192,9 @@ let
     }@args:
     import ../../modules/vars {
       inherit lib;
-      nixlab = import ../../lib {
-        inherit lib extraCatalog;
-        inherit (nixlabDeps) handover interfaces;
-      };
+      # nixlabDeps.mkNixlab gives nixlab.core too (tests/nixlab-deps.nix),
+      # which options.nix's aspect enums read.
+      nixlab = nixlabDeps.mkNixlab extraCatalog;
     } (removeAttrs args [ "extraCatalog" ]);
   # vars.nix as typed settings, the way mkNixlab hands them to the modules
   # (userVars); typedVarsWith: with your catalog entries (extraCatalog).

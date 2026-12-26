@@ -8,6 +8,13 @@
 {
   name = "Cilium";
 
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix).
+  description = "eBPF pod network: replaces kube-proxy, enforces network policy, and gives services their own addresses.";
+  homepage = "https://cilium.io/";
+  # homarr-labs/dashboard-icons' svg/cilium.svg (pins/default.nix icons).
+  icon = "cilium";
+
   # Cilium's load balancer replaces k3s' (and MetalLB, which is off).
   k3sDisable = _layers: [ "servicelb" ];
 

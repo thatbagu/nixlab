@@ -1,5 +1,5 @@
 # Technitium DNS Server in the cluster (dns.provider = "technitium",
-# pihole.enable): the lab's DNS server at piholeIp, the address Pi-hole
+# dns.enable): the lab's DNS server at dns.address, the address Pi-hole
 # would have (contract.nix has its config, as a desired state
 # rather than a config file: Technitium has none, see that file's header).
 # One replica (its config dir - zones, block lists, query log, stats - on a
@@ -60,7 +60,7 @@ let
     nixidy = config;
   };
   inherit (nixlab.core.dns.providers) technitium;
-  on = vars.layers.pihole && vars.dnsProvider == "technitium";
+  on = vars.layers.dns && vars.dnsProvider == "technitium";
   namespace = vars.namespaces.technitium;
   labels."app.kubernetes.io/name" = "technitium";
   # Its fixed LAN address, the network stack's way (k8s/backends/network/),
@@ -112,7 +112,6 @@ let
   container = {
     name = "technitium";
     image = nixlab.images."technitium-dns-server";
-    imagePullPolicy = "IfNotPresent";
     env = [
       {
         name = "DNS_SERVER_ADMIN_PASSWORD_FILE";
@@ -214,14 +213,6 @@ let
   applyContainer = {
     name = "apply";
     image = nixlab.images.curl-jq;
-    # curl-jq is pinned by digest (this file's header), but its tag is
-    # still "latest" (pins/default.nix): Kubernetes' own default pull
-    # policy is "Always" for that tag alone, digest or not, which the
-    # VM tests' offline cluster can never satisfy (ImagePullBackOff,
-    # the image already preloaded under the exact same digest sitting
-    # unused). The main container above pins the same way and says so
-    # explicitly; this one needs the same.
-    imagePullPolicy = "IfNotPresent";
     command = [
       "/bin/sh"
       "-c"
@@ -316,7 +307,7 @@ let
     };
   };
 
-  # DNS at piholeIp, port 53 (UDP and TCP, a Service each, as the chart's
+  # DNS at dns.address, port 53 (UDP and TCP, a Service each, as the chart's
   # Pi-hole, Blocky's and AdGuard's have them).
   dnsService = protocol: {
     apiVersion = "v1";

@@ -313,8 +313,8 @@ let
     metallb.enable = false;
     ingress.enable = false;
     certManager.enable = false;
-    longhorn.enable = false;
-    pihole.enable = false;
+    storage.enable = false;
+    dns.enable = false;
     vpn.enable = false;
     cloudflare.enable = false;
   };

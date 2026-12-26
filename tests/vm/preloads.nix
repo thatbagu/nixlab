@@ -186,6 +186,34 @@
       testImages.alpine
     ];
   };
+  # Audiobookshelf from its image, the same way, plus its own admin
+  # sidecar's image (catalog/audiobookshelf.nix): without this, the
+  # generic catalog VM test's Kubernetes side can't pull either (its VMs
+  # have no internet).
+  vm-catalog-audiobookshelf = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.audiobookshelf
+      images.curl-jq
+    ];
+  };
+  # Navidrome from its image, the same way: without this, the generic
+  # catalog VM test's Kubernetes side can't pull it either (its VMs have
+  # no internet).
+  vm-catalog-navidrome = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.navidrome
+    ];
+  };
   # Forgejo from its chart, the same way (its own image: the same one the
   # chart renders, pins/default.nix).
   vm-catalog-forgejo = {
@@ -196,6 +224,21 @@
     ];
     extraImages = [
       images.forgejo
+    ];
+  };
+  # Home Assistant from its image, the same way: its own dedicated test
+  # (tests/vm/catalog-home-assistant.nix) is native only and never pulls
+  # it, but the generic VM test's Kubernetes side does (it has no NixOS
+  # image fallback, catalog/home-assistant.nix: always its own image).
+  vm-catalog-home-assistant = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.home-assistant
+      testImages.alpine
     ];
   };
   # Nextcloud from its chart, the same way (its own image: the same one

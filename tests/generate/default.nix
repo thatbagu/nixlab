@@ -168,17 +168,14 @@ let
       gateway = [
         "modules/core/gateway/"
         "modules/k8s/platform/core/gateway.nix"
-        "modules/nixos/native/gateway/"
       ];
       monitoring = [
         "modules/core/monitoring/"
         "modules/k8s/platform/core/monitoring.nix"
-        "modules/nixos/native/monitoring/"
       ];
       vpn = [
         "modules/core/vpn/"
         "modules/k8s/platform/vpn/"
-        "modules/nixos/native/vpn/"
       ];
       status-page = [
         "modules/core/status/"

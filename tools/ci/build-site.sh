@@ -3,16 +3,20 @@
 # which deploys it, and by ci.yml's lint job, which checks its links and
 # anchors.
 #
-#   tools/ci/build-site.sh <outdir> <version>
+#   tools/ci/build-site.sh <outdir> <version> [main-checkout]
 #
 # <version> (a release tag, e.g. v0.37.0) replaces @VERSION@ in the pages.
+# [main-checkout] (default: this checkout itself): a checkout of main,
+# for the About page's "last commit" fact, below - docs.yml builds from a
+# release tag checked out next to main, not main itself.
 # The docs used to be at the site's root: every docs page also gets a small
 # page at its old address that sends you on to docs/ (anchor included), so
 # old links keep working.
 set -eu
 
-out=${1:?usage: tools/ci/build-site.sh <outdir> <version>}
-version=${2:?usage: tools/ci/build-site.sh <outdir> <version>}
+out=${1:?usage: tools/ci/build-site.sh <outdir> <version> [main-checkout]}
+version=${2:?usage: tools/ci/build-site.sh <outdir> <version> [main-checkout]}
+mainCheckout=${3:-.}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,8 +24,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 # mdbook-mermaid install writes mermaid.js and its init, which draws in the
 # book's theme. mdBook 0.5+ lists each page's sections in the sidebar as
 # folding entries (with fold.enable in book.toml).
-nix shell nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
-nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$out/docs"
+nix shell --inputs-from . nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
+nix shell --inputs-from . nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$out/docs"
 
 # book.toml's src = "." makes mdBook copy every non-Markdown file under
 # docs/ into the output too, landing pages included: drop that duplicate,
@@ -68,6 +72,23 @@ if [ -f "$out/about.html" ]; then
   else
     sed -i '/<!-- roadmap:start/,/<!-- roadmap:end -->/d' "$out/about.html"
   fi
+
+  # The About page's scale facts: computed from git (and so from whatever
+  # history this checkout has - a shallow one, as ci.yml's lint job builds
+  # with, falls back to "some", never a hand-kept number). @VERSION@ (the
+  # latest release) is already substituted above.
+  releaseDate=$(git log -1 --format=%ad --date=short 2>/dev/null) || releaseDate="some time"
+  lastCommitDate=$(git -C "$mainCheckout" log -1 --format=%ad --date=short 2>/dev/null) || lastCommitDate="some time"
+  releasesCount=$(git tag -l 'v*' 2>/dev/null | wc -l | tr -d ' ') || releasesCount="some"
+  [ "$releasesCount" != 0 ] || releasesCount="some"
+  contributorsCount=$(git shortlog -sne HEAD 2>/dev/null | wc -l | tr -d ' ') || contributorsCount="some"
+  [ "$contributorsCount" != 0 ] || contributorsCount="some"
+  sed -i \
+    -e "s|@RELEASE_DATE@|$releaseDate|g" \
+    -e "s|@LAST_COMMIT_DATE@|$lastCommitDate|g" \
+    -e "s|@RELEASES_COUNT@|$releasesCount|g" \
+    -e "s|@CONTRIBUTORS_COUNT@|$contributorsCount|g" \
+    "$out/about.html"
 fi
 
 # The old addresses: one page per docs page, where nothing else is.

@@ -74,10 +74,10 @@
   # gitops.enable = true;    # Argo CD deploys from git (off: k3s applies nixlab's manifests itself)
   # gitops.engine = "flux";  # Flux instead of Argo CD (no web UI, lighter)
   # metallb.enable = true;   # fixed LAN IPs for services (off: k3s' load balancer, on node IPs)
-  # longhorn.enable = true;  # replicated volumes across nodes (off: k3s' local-path, per node)
+  # storage.enable = true;  # replicated volumes across nodes (off: k3s' local-path, per node)
   ingress.enable = true; # the gateway (Traefik): https://<app>.<domain> for apps
   certManager.enable = true; # TLS certificates (Let's Encrypt with Cloudflare, else an internal CA)
-  pihole.enable = true; # LAN DNS with ad blocking (off: the VPN uses upstreamDns)
+  dns.enable = true; # LAN DNS with ad blocking (off: the VPN uses upstreamDns)
   # dns.provider = "blocky"; # Blocky instead of Pi-hole: lighter, stateless, no web UI
   # dns.provider = "adguard"; # AdGuard Home instead of Pi-hole: a web UI and query log too, but declarative
   # dns.provider = "technitium"; # Technitium DNS Server instead of Pi-hole: a web UI too, configured through its own API
@@ -96,8 +96,9 @@
   # Your own apps go in apps/ (see docs/adding-charts.md).
   # ============================================================
 
-  # The edge proxy (optional): HAProxy at nginxIp in front of the gateway, sharing
-  # port 443 by TLS server name and forwarding raw TCP ports to your apps.
+  # The edge proxy (optional): HAProxy at gateway.address in front of the
+  # gateway, sharing port 443 by TLS server name and forwarding raw TCP
+  # ports to your apps.
   # edge = {
   #   enable = true;
   #   domains = [ "example.org" ];                        # more domains served by the gateway
@@ -243,9 +244,9 @@
   metallbPool = "192.168.1.192/26";
 
   # Specific IPs assigned from the MetalLB pool for each service
-  piholeIp = "192.168.1.250"; # Pi-hole DNS/web UI
-  wireguardIp = "192.168.1.194"; # WireGuard VPN endpoint
-  nginxIp = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
+  dns.address = "192.168.1.250"; # Pi-hole DNS/web UI
+  gateway.address = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
+  # vpn.address (the WireGuard VPN endpoint) is below, with the rest of the VPN.
 
   # Upstream DNS server (usually your router)
   upstreamDns = "192.168.1.1";
@@ -286,6 +287,7 @@
   # ============================================================
   vpn = {
     enable = true;
+    address = "192.168.1.194"; # WireGuard VPN endpoint, from the MetalLB pool
     subnet = "10.0.100.0/24";
     groups = { };
   };

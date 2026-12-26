@@ -27,8 +27,8 @@ try {
 		<a href="about.html">About</a>
 	</nav>
 	<div class="tools">
-		<a class="version" href="https://github.com/thatbagu/nixlab/releases/tag/@VERSION@">@VERSION@</a>
-		<a class="github" href="https://github.com/thatbagu/nixlab" aria-label="nixlab on GitHub">
+		<a class="version" href="https://github.com/nixlab-sh/nixlab/releases/tag/@VERSION@">@VERSION@</a>
+		<a class="github" href="https://github.com/nixlab-sh/nixlab" aria-label="nixlab on GitHub">
 			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
 		</a>
 		<button class="theme" title="Light or dark" aria-label="Light or dark"></button>
@@ -38,34 +38,45 @@ try {
 <p class="setup">But I just declared it…</p>
 <h1>Here's your homelab, running</h1>
 
-<p class="lead">Describe your machines and apps in <b>one Nix file</b>. nixlab installs them,
-gives every app <b>HTTPS</b>, <b>DNS</b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
+<p class="lead">Your machines and apps in <b>one Nix file</b>. nixlab installs them, gives every app
+<b>HTTPS</b>, <b><a href="docs/choices.html#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server">DNS</a></b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
 
-<pre><code><span class="c"># vars.nix</span>
+<div class="hero-example">
+<pre><code><span class="c"># vars.nix</span><span class="c">: your whole homelab</span>
 {
   <span class="k">domain</span> = <span class="s">"home.example.com"</span>;
-  <span class="k">profile</span> = <span class="s">"single"</span>;
 
+  <span class="k">apps.jellyfin.enable</span> = <span class="l">true</span>;
+  <span class="c"># stream your library</span>
+  <span class="k">apps.vaultwarden.enable</span> = <span class="l">true</span>;
+  <span class="c"># your passwords, off the cloud</span>
+  <span class="k">apps.immich.enable</span> = <span class="l">true</span>;
+  <span class="c"># your photos, off the cloud</span>
+
+  <span class="k">profile</span> = <span class="s">"single"</span>;
   <span class="k">nodes.box</span> = {
     <span class="k">hostname</span> = <span class="s">"box"</span>;
     <span class="k">master</span> = <span class="l">true</span>;
     <span class="k">address</span> = <span class="s">"192.168.1.20"</span>;
     <span class="k">disk</span> = <span class="s">"/dev/nvme0n1"</span>;
   };
-
-  <span class="k">apps.jellyfin.enable</span> = <span class="l">true</span>;
-  <span class="k">apps.vaultwarden.enable</span> = <span class="l">true</span>;
 }</code></pre>
+<div class="browser">
+	<div class="browser-bar"><span></span><span></span><span></span></div>
+	<ul class="browser-list">
+		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>https://jellyfin.home.example.com</li>
+		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>https://vaultwarden.home.example.com</li>
+		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>https://immich.home.example.com</li>
+	</ul>
+</div>
+</div>
 
-<a class="start" href="docs/getting-started.html">Get started</a>
+<p class="note">Outgrew one box? Move to <code>profile = "cluster"</code>, add a node, and flip <code>apps.immich.runtime = "kubernetes";</code>: its photos move with it, once <a href="docs/backups.html#per-app-backups">per-app backups to S3</a> are on (<code>backups.apps.enable</code>). <a href="docs/catalog-entries.html#switching-an-app-between-kubernetes-and-native">How switching works</a>.</p>
 
-<h2>Quick start</h2>
-<p>On <b>Linux</b> or <b>macOS</b>, with or without Nix:</p>
-<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
-  <span class="s">https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh</span>
-<span class="p"></span><span class="k">sh</span> nixlab.sh start</code></pre>
-<p><code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick,
-installs the machine that boots from it, and ends with your apps' addresses.</p>
+<div class="actions">
+	<a class="start" href="docs/getting-started.html">Get started</a>
+	<a class="start secondary" href="docs/try.html">Try it in a VM</a>
+</div>
 
 <h2>What you get</h2>
 <div class="cards">
@@ -81,18 +92,18 @@ installs the machine that boots from it, and ends with your apps' addresses.</p>
 	</a>
 	<a class="card" href="docs/updates-basics.html">
 		<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg>
-		<h3>Updates you don't babysit</h3>
-		<p>Each one is tested alone; the safe ones merge themselves.</p>
+		<h3>Updates, tested one by one</h3>
+		<p>Each is tested alone. Chart fixes merge by themselves; new image digests and versions wait for your review.</p>
 	</a>
 	<a class="card" href="docs/adding-nodes.html#replacing-a-node-with-another-machine">
 		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
 		<h3>Lose a machine, lose nothing</h3>
-		<p>One command puts a new machine in a dead one's place.</p>
+		<p>One command puts a new machine in a dead one's place. On Kubernetes, its data was already on several machines; natively, it restores from backup.</p>
 	</a>
-	<a class="card" href="docs/without-kubernetes.html">
+	<a class="card" href="docs/choices.html#kubernetes-or-not">
 		<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
 		<h3>One app file, two places to run</h3>
-		<p>The same file runs an app on Kubernetes, or natively on a machine.</p>
+		<p>The same file runs an app on Kubernetes, or natively on a machine, like <code>docker compose</code> for one box without it. See every difference.</p>
 	</a>
 	<a class="card" href="docs/choosing.html">
 		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>
@@ -101,11 +112,40 @@ installs the machine that boots from it, and ends with your apps' addresses.</p>
 	</a>
 </div>
 
+<h2>Two ways to run</h2>
+<div class="cards">
+	<a class="card" href="docs/without-kubernetes.html">
+		<h3>One box, no Kubernetes</h3>
+		<p>Apps run directly, as NixOS services or Podman containers behind Caddy: like one <code>docker compose</code> host, with fewer moving parts.</p>
+	</a>
+	<a class="card" href="docs/choosing.html">
+		<h3>A cluster, with Kubernetes</h3>
+		<p>k3s and Argo CD deploy from your repo; Longhorn keeps each app's data on more than one machine.</p>
+	</a>
+</div>
+<p>The same app file runs either way, and switching carries its data along. <a href="docs/choices.html#kubernetes-or-not">Every difference</a>, checked against the code.</p>
+
+<h2 id="try-it">Try it without installing anything</h2>
+<p>A whole lab as a VM on your own machine, with a short guided tour. No hardware, no GitHub account.</p>
+<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
+  <span class="s">https://raw.githubusercontent.com/nixlab-sh/nixlab/main/tools/nixlab.sh</span>
+<span class="p"></span><span class="k">sh</span> nixlab.sh try</code></pre>
+<p class="note">Needs Linux with KVM, or macOS 15+ on an Apple M3 or newer. <a href="docs/getting-started.html#try-it">What the tour shows</a>.</p>
+
+<h2>Quick start</h2>
+<p>On Linux or macOS, with or without Nix. <code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick, and installs your first machine.</p>
+<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
+  <span class="s">https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh</span>
+<span class="p"></span><span class="k">sh</span> nixlab.sh start</code></pre>
+<p class="note">Want to rehearse in your own VM first? <a href="docs/getting-started.html#before-you-install">Before you install</a>. Already self-hosting? <a href="docs/moving-to-nixlab.html">Moving to nixlab</a>.</p>
+
+<p>nixlab is young (0.x), with one maintainer for now (<a href="about.html">what that means</a>). Every community starts with its first labs: <a href="https://github.com/nixlab-sh/nixlab/discussions">join the discussion</a>, <a href="docs/showcase.html">show your lab</a>, or <a href="docs/catalog-entries.html">add an app</a>.</p>
+
 <footer>
 	MIT licensed ·
-	<a href="https://github.com/thatbagu/nixlab">GitHub</a> ·
-	<a href="https://github.com/thatbagu/nixlab/releases">Releases</a> ·
-	<a href="https://github.com/thatbagu/nixlab/discussions">Discussions</a>
+	<a href="https://github.com/nixlab-sh/nixlab">GitHub</a> ·
+	<a href="https://github.com/nixlab-sh/nixlab/releases">Releases</a> ·
+	<a href="https://github.com/nixlab-sh/nixlab/discussions">Discussions</a>
 </footer>
 
 <script src="site.js"></script>

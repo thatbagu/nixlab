@@ -21,7 +21,7 @@ let
     # The VM tests' images by group (images.nix).
     images = import ./images.nix { inherit pkgs; };
     k = "k3s kubectl";
-    # The S3 target machine (MinIO), set up before the other machines boot
+    # The S3 target machine, set up before the other machines boot
     # (s3.nix).
     s3 = import ./s3.nix { inherit pkgs; };
     # Waits for an app's takeover Job (modules/apps/handover/app.nix) in
@@ -194,12 +194,12 @@ in
   vm-tailscale = callTest ./tailscale.nix { };
   # NixOS VM test: the NAS (ZFS mirror, SMB, NFS, snapshots) (tests/vm/nas.nix).
   vm-nas = callTest ./nas.nix { };
-  # NixOS VM test: a per-app backup to S3 (MinIO), append-only (a key that
-  # can't delete; the master prunes), a restore, an etcd snapshot off-site
-  # (tests/vm/app-backups.nix).
+  # NixOS VM test: a per-app backup to S3 (tests/vm/s3.nix), append-only
+  # (a key that can't delete; the master prunes), a restore, an etcd
+  # snapshot off-site (tests/vm/app-backups.nix).
   vm-app-backups = callTest ./app-backups.nix { };
   # NixOS VM test: an app's runtime switched both ways (Kubernetes, native,
-  # Kubernetes), its data handed over each time through S3 (MinIO)
+  # Kubernetes), its data handed over each time through S3 (tests/vm/s3.nix)
   # (tests/vm/runtime-switch.nix).
   vm-runtime-switch = callTest ./runtime-switch.nix { };
   vm-handover-chart = callTest ./handover-chart.nix { };
@@ -231,12 +231,43 @@ in
   # authenticated API call that one never makes for any entry.
   vm-catalog-immich = callTest ./catalog-immich.nix { };
   # The catalog's Home Assistant natively: up through the gateway, its
-  # onboarding API, a restart (tests/vm/catalog-home-assistant.nix).
-  # catalog/home-assistant.nix opts out of the generic VM test
-  # (tests.vmGeneric = false: its startup cost contended for a shared
-  # bucket's cores badly enough to fail a neighbour's own health check),
-  # so this one covers what that one otherwise would.
+  # onboarding API, a restart (tests/vm/catalog-home-assistant.nix). The
+  # generic VM test (tests/generate/catalog.nix) also covers it, natively
+  # and as its own image on Kubernetes, always in a bucket of its own
+  # (catalog/home-assistant.nix, tests.isolated: its startup cost, not its
+  # steady memory, once contended for a shared bucket's cores badly enough
+  # to fail a neighbour's own health check); this one adds its onboarding
+  # API, which the generic one never checks for any entry.
   vm-catalog-home-assistant = callTest ./catalog-home-assistant.nix { };
+  # The catalog import contract (tests/generate/catalog-import.nix): a
+  # fixture laid out at a recognized image's own path, imported into the
+  # entry's own native volume, then it started on it. Every entry with a
+  # NixOS form and one volume worth proving this way gets one (PLAN.md
+  # Phase M1b); Nextcloud's and Immich's PostgreSQL stays untouched, in a
+  # volume of its own (their own files above). Signal Proxy and Telegram
+  # Proxy have no volumes at all: nothing to import, so neither gets one.
+  vm-catalog-import-vaultwarden = callTest ./catalog-import-vaultwarden.nix { };
+  vm-catalog-import-navidrome = callTest ./catalog-import-navidrome.nix { };
+  vm-catalog-import-forgejo = callTest ./catalog-import-forgejo.nix { };
+  vm-catalog-import-jellyfin = callTest ./catalog-import-jellyfin.nix { };
+  vm-catalog-import-uptime-kuma = callTest ./catalog-import-uptime-kuma.nix { };
+  vm-catalog-import-audiobookshelf = callTest ./catalog-import-audiobookshelf.nix { };
+  vm-catalog-import-home-assistant = callTest ./catalog-import-home-assistant.nix { };
+  vm-catalog-import-nextcloud = callTest ./catalog-import-nextcloud.nix { };
+  vm-catalog-import-immich = callTest ./catalog-import-immich.nix { };
+  # `nixlab import data`, driving the real CLI end to end (PLAN.md Phase
+  # M2): the same fixture-staging approach as the generic test above, but
+  # imported through the built tool instead of a hand-written cp/chown
+  # (tests/vm/catalog-import-cli.nix). Native, file-only.
+  vm-catalog-import-cli = callTest ./catalog-import-cli.nix { };
+  # The same CLI, natively, through a database app's own handover load
+  # path (--db-dump; Nextcloud: the only entry with one today,
+  # tests/vm/catalog-import-cli-db.nix).
+  vm-catalog-import-cli-db = callTest ./catalog-import-cli-db.nix { };
+  # The same CLI, on Kubernetes (a file-only app: scaled to 0, a helper
+  # pod fills its claim, scaled back up, tests/vm/catalog-import-cli-
+  # kubernetes.nix).
+  vm-catalog-import-cli-kubernetes = callTest ./catalog-import-cli-kubernetes.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks
@@ -256,6 +287,9 @@ in
   # NixOS VM test: the platform on one machine (profile = "single"), and
   # what it uses (tests/vm/single.nix).
   vm-single = callTest ./single.nix { };
+  # NixOS VM test of the demo lab (sh nixlab.sh try), run through the real
+  # tour engine, scripted, chapters 1 and 3 (tests/vm/try-demo.nix).
+  vm-try-demo = callTest ./try-demo.nix { };
   # NixOS VM test: Blocky as the lab's DNS (dns.provider = "blocky"), on
   # Kubernetes (tests/vm/dns-blocky.nix) and natively
   # (tests/vm/dns-blocky-native.nix), and switching to it and back natively

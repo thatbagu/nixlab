@@ -379,11 +379,17 @@ assert lib.assertMsg (!(auth && level == "vpn"))
       calls
       ;
   };
-  # Its volumes, for per-app backups (core/app-backups.nix).
-  nixlab.backupVolumes = map (v: {
-    inherit namespace;
-    inherit (v) claim;
-  }) (lib.filter (v: (v.backup or true) && !(lib.elem (v.path or null) storageNoBackup)) allVolumes);
+  # Its volumes, for per-app backups (core/app-backups.nix), keyed by
+  # "<namespace>/<claim>" (nixlab.backupVolumes).
+  nixlab.backupVolumes = lib.listToAttrs (
+    map (
+      v:
+      lib.nameValuePair "${namespace}/${v.claim}" {
+        inherit namespace;
+        inherit (v) claim;
+      }
+    ) (lib.filter (v: (v.backup or true) && !(lib.elem (v.path or null) storageNoBackup)) allVolumes)
+  );
   nixlab.healthchecks = lib.optionalAttrs (healthcheck != null) { ${name} = healthcheck; };
   nixlab.auth.apps = lib.optionalAttrs (auth && routed) {
     ${name} = {

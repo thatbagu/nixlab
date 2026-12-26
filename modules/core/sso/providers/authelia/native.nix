@@ -27,7 +27,7 @@ let
   service = (import ./contract.nix { inherit lib; }).service derived;
   here =
     derived.core.gateway.node == hostname && derived.ssoProvider == "authelia" && derived.features.sso;
-  host = derived.sso.host;
+  inherit (derived.sso) host;
   instance = "main";
   envName = id: lib.toUpper (builtins.replaceStrings [ "-" "." ] [ "_" "_" ] id);
 
@@ -38,7 +38,7 @@ let
   identities = lib.unique (map (u: u.id) rawUsers);
   adminIdentities = lib.unique (map (u: u.id) (lib.filter (u: u.admin) rawUsers));
 
-  clients = nixidyEnv.config.nixlab.sso.clients;
+  inherit (nixidyEnv.config.nixlab.sso) clients;
   confidentialIds = lib.attrNames (lib.filterAttrs (_: c: !c.public) clients);
 
   stateDir = "/var/lib/authelia-${instance}";
@@ -115,7 +115,7 @@ let
     secretKey name
     // {
       owner = config.services.authelia.instances.${instance}.user;
-      group = config.services.authelia.instances.${instance}.group;
+      inherit (config.services.authelia.instances.${instance}) group;
     };
 in
 {
@@ -142,7 +142,7 @@ in
       )
     );
 
-    environment.persistence."/persist".directories = [ stateDir ];
+    nixlab.persist.directories.${stateDir} = { };
 
     systemd.services.authelia-config = lib.mkIf (secretsDir != null) {
       description = "Generate Authelia's users and OIDC clients (hashed, from nixlab's secrets)";

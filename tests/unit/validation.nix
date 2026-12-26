@@ -34,7 +34,7 @@ in
     ) "a node setting of the wrong type is refused")
     (is (
       let
-        r = builtins.tryEval (builtins.deepSeq ((typedVars { pihole.enable = "yes"; }).check true) true);
+        r = builtins.tryEval (builtins.deepSeq ((typedVars { dns.enable = "yes"; }).check true) true);
       in
       !r.success
     ) "a wrong type is refused")
@@ -171,7 +171,7 @@ in
     (is (
       (k8sVars {
         vpn.enable = false;
-        pihole.enable = false;
+        dns.enable = false;
       }).errors == [ ]
     ) "nothing needs the VPN or Pi-hole")
     (is (refused { gitops.engine = "fluxcd"; }) "an unknown GitOps engine is refused")
@@ -244,7 +244,7 @@ in
       }).errors
     ) "Cilium refuses MetalLB alongside")
     (is (lib.elem
-      "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, piholeIp, wireguardIp) their addresses from it"
+      "network.stack = \"cilium\" needs metallbPool: Cilium gives services (gateway.address, dns.address, vpn.address) their addresses from it"
       (k8sVars {
         network.stack = "cilium";
         metallbPool = "";
@@ -269,13 +269,13 @@ in
           nodes.tmaster.address = "192.168.1.10";
         }).errors
     ) "Cilium with metallbPool is fine")
-    (is (lib.elem "ingress.implementation = \"cilium\" needs network.stack = \"cilium\""
-      (k8sVars { ingress.implementation = "cilium"; }).errors
+    (is (lib.elem "gateway.implementation = \"cilium\" needs network.stack = \"cilium\""
+      (k8sVars { gateway.implementation = "cilium"; }).errors
     ) "Cilium's gateway needs Cilium")
-    (is (lib.any (lib.hasPrefix "edge.enable doesn't work with ingress.implementation = \"cilium\"")
+    (is (lib.any (lib.hasPrefix "edge.enable doesn't work with gateway.implementation = \"cilium\"")
       (k8sVars {
         network.stack = "cilium";
-        ingress.implementation = "cilium";
+        gateway.implementation = "cilium";
         edge.enable = true;
         nodes.tmaster.address = "192.168.1.10";
       }).errors
@@ -284,13 +284,22 @@ in
     (is (
       let
         about = setting: lib.any (lib.hasPrefix "${setting}: give ");
-        missing = setting: overrides: about setting (k8sVars (overrides // { ${setting} = null; })).errors;
+        # `setting` may be a dotted path (dns.address): set it to null at
+        # that path, merged over `overrides` (which may set another leaf
+        # of the same path, e.g. dns.enable).
+        missing =
+          setting: overrides:
+          about setting (k8sVars (
+            lib.recursiveUpdate overrides (lib.setAttrByPath (lib.splitString "." setting) null)
+          )).errors;
       in
       # Several machines: MetalLB's, Cilium's or k3s' own load balancer.
       lib.all
         (
           overrides:
-          missing "nginxIp" overrides && missing "piholeIp" overrides && missing "wireguardIp" overrides
+          missing "gateway.address" overrides
+          && missing "dns.address" overrides
+          && missing "vpn.address" overrides
         )
         [
           { metallb.enable = true; }
@@ -301,15 +310,15 @@ in
           }
         ]
       # Only what's on needs its address.
-      && !missing "nginxIp" { ingress.enable = false; }
-      && !missing "piholeIp" { pihole.enable = false; }
-      && !missing "wireguardIp" { vpn.enable = false; }
+      && !missing "gateway.address" { ingress.enable = false; }
+      && !missing "dns.address" { dns.enable = false; }
+      && !missing "vpn.address" { vpn.enable = false; }
       && !lib.any (s: missing s { kubernetes.enable = false; }) [
-        "nginxIp"
-        "piholeIp"
-        "wireguardIp"
+        "gateway.address"
+        "dns.address"
+        "vpn.address"
       ]
-      && missing "nginxIp" {
+      && missing "gateway.address" {
         ingress.enable = false;
         tunnel = {
           enable = true;
@@ -317,22 +326,25 @@ in
         };
       }
       && (k8sVars { }).errors == [ ]
-    ) "nginxIp, piholeIp and wireguardIp are needed on several machines, by what's on")
-    (is (
-      let
-        single = lib.recursiveUpdate baseVars singleNode.overrides // {
-          inherit (singleNode.replace) nodes;
-          nginxIp = null;
-          piholeIp = null;
-          wireguardIp = null;
-        };
-        d = derivedOf single;
-      in
-      d.errors == [ ]
-      && d.ipPools.nginxExternal == d.singleNode.address
-      && d.ipPools.pihole == d.singleNode.address
-      && d.ipPools.wireguard == d.singleNode.address
-    ) "one machine: the services are on the node's address, no nginxIp, piholeIp or wireguardIp needed")
+    ) "gateway.address, dns.address and vpn.address are needed on several machines, by what's on")
+    (is
+      (
+        let
+          single = lib.recursiveUpdate baseVars singleNode.overrides // {
+            inherit (singleNode.replace) nodes;
+            gateway.address = null;
+            dns.address = null;
+            vpn.address = null;
+          };
+          d = derivedOf single;
+        in
+        d.errors == [ ]
+        && d.ipPools.gateway == d.singleNode.address
+        && d.ipPools.dns == d.singleNode.address
+        && d.ipPools.wireguard == d.singleNode.address
+      )
+      "one machine: the services are on the node's address, no gateway.address, dns.address or vpn.address needed"
+    )
     (is (
       let
         d = k8sVars {
@@ -412,18 +424,18 @@ in
     ) "the tunnel needs its server")
     (is (
       lib.elem
-        "pihole.enable without Kubernetes: give the first master its fixed address (nodes.tmaster.address): Pi-hole points every app's name there"
+        "dns.enable without Kubernetes: give the first master its fixed address (nodes.tmaster.address): the DNS server points every app's name there"
         (k8sVars {
           kubernetes.enable = false;
-          pihole.enable = true;
+          dns.enable = true;
         }).errors
-      && !lib.any (lib.hasPrefix "pihole.enable without Kubernetes")
+      && !lib.any (lib.hasPrefix "dns.enable without Kubernetes")
         (k8sVars {
           kubernetes.enable = false;
-          pihole.enable = true;
+          dns.enable = true;
           nodes.tmaster.address = "192.168.1.10";
         }).errors
-      && !lib.any (lib.hasPrefix "pihole.enable without Kubernetes") (k8sVars { }).errors
+      && !lib.any (lib.hasPrefix "dns.enable without Kubernetes") (k8sVars { }).errors
     ) "Pi-hole without Kubernetes needs the first master's address")
   ];
 
@@ -668,9 +680,9 @@ in
     }) "a malformed per-app backup volume is refused")
     (is (
       (k8sVars {
-        longhorn.enable = false;
+        storage.enable = false;
         backups.enable = true;
-      }).errors == [ "backups.enable needs longhorn.enable = true" ]
+      }).errors == [ "backups.enable needs storage.enable = true" ]
     ) "backups without Longhorn are reported")
     (is (
       (k8sVars {

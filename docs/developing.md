@@ -1,13 +1,13 @@
 # Developing nixlab
 
-How nixlab is put together as a codebase, and how to add to it: a catalog app, a setting, a platform service, a command. For pull request etiquette and code style, see [CONTRIBUTING.md](https://github.com/thatbagu/nixlab/blob/main/CONTRIBUTING.md); for the tests, [Testing & CI](./testing.md); for how the running system fits together, [Architecture](./architecture.md).
+How nixlab is put together as a codebase, and how to add to it: a catalog app, a setting, a platform service, a command. For pull request etiquette and code style, see [CONTRIBUTING.md](https://github.com/nixlab-sh/nixlab/blob/main/CONTRIBUTING.md); for the tests, [Testing & CI](./testing.md); for how the running system fits together, [Architecture](./architecture.md).
 
 ## Getting set up
 
 You need Nix with flakes, nothing else:
 
 ```bash
-git clone https://github.com/thatbagu/nixlab && cd nixlab
+git clone https://github.com/nixlab-sh/nixlab && cd nixlab
 nix flake show                                   # the outputs, without errors
 nix build -L .#checks.x86_64-linux.features      # one fast check
 ```
@@ -65,7 +65,7 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
 
 ## Adding an app to the catalog
 
-**Start with `nix run .#new -- catalog-app <name>`:** it writes the entry with every field, its image's stub in `pins/default.nix`, its CHANGELOG line and its place in `vm-catalog-1`. Each decision is a `# TODO(new): <field>:` line; the build refuses the entry, naming them, until none is left ([Writing a catalog entry](./catalog-entries.md#start-with-nix-run-new)). Then `nix run .#fix`.
+**Start with `nix run .#new -- catalog-app <name>`:** it writes the entry with every field, its image's stub in `pins/default.nix`, its changie fragment (`.changes/unreleased/`) and its place in `vm-catalog-1`. Each decision is a `# TODO(new): <field>:` line; the build refuses the entry, naming them, until none is left ([Writing a catalog entry](./catalog-entries.md#start-with-nix-run-new)). Then `nix run .#fix`.
 
 A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a catalog entry](./catalog-entries.md) describes (and `catalog/default.nix` sums up). Prefer an app with a good NixOS module in nixpkgs for its `native` side; give it a `kubernetes` side (its official image or upstream chart) with the same defaults, or leave that out and it runs on Kubernetes only as a NixOS image its users opt into (`apps.<name>.nixosImage`, `lib/catalog/oci.nix`).
 
@@ -77,9 +77,9 @@ A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a c
 
 ## Adding a platform service
 
-Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported in `modules/k8s/nixidy.nix`.
+Platform services are nixidy modules in `modules/k8s/platform/<area>/`: every module in the folder is picked up automatically (`modules/k8s/nixidy.nix`'s `nixlab.modulesIn`), so adding one is dropping the file in the folder, not editing an import list.
 
-**Start with `nix run .#new -- platform-service <name> [--area core]`:** it writes `modules/k8s/platform/<area>/<name>.nix` (its image through `nixlab.webApp`, a route, resources; a chart instead is a comment away), imports it, declares its switch (`<name>.enable` in `modules/vars/options.nix`, off by default, on its Settings Reference page in `modules/vars/doc.nix`, read as `vars.features.<name>` from `derived.nix`), and adds its image's stub to `pins/default.nix` and its CHANGELOG line. Each decision is a `# TODO(new): <field>:` line: the render refuses the module and its switch, naming them, until none is left. Then `nix run .#fix`. The rest of this list is what a service may need beyond that:
+**Start with `nix run .#new -- platform-service <name> [--area core]`:** it writes `modules/k8s/platform/<area>/<name>.nix` (its image through `nixlab.webApp`, a route, resources; a chart instead is a comment away), declares its switch (`<name>.enable` in `modules/vars/options.nix`, off by default, on its Settings Reference page in `modules/vars/doc.nix`, read as `vars.features.<name>` from `derived.nix`), and adds its image's stub to `pins/default.nix` and its changie fragment (`.changes/unreleased/`). Each decision is a `# TODO(new): <field>:` line: the render refuses the module and its switch, naming them, until none is left. Then `nix run .#fix`. The rest of this list is what a service may need beyond that:
 
 - Pin its chart in `pins/default.nix` (`charts."<repo>/<chart>" = { repo; version; };`), then `nix run .#fix` writes its hash into `pins/lock.json`.
 - Put it behind a switch (`vars.features.<name>`), so it can be turned off and its secrets aren't generated when it is.

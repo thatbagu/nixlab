@@ -17,11 +17,18 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 | Apps run | as pods on k3s, or natively per app | natively: NixOS services or Podman containers |
 | Gateway | Traefik (in the cluster) | Caddy on the first master |
 | Failover | pods move when a node dies | none: a dead machine's apps are down until you move them |
+| Data on a lost machine | Longhorn: on several machines already, so it's still there | on that machine only: a replacement restores it from its backup |
 | Placement | the scheduler | you, per app (`node`) |
+| Storage | Longhorn or local-path volumes | plain directories under `/persist` |
 | Resources | k3s and the platform's pods | only the services you run |
 | Catalog apps | as containers built from their NixOS module | as their NixOS service |
+| Network isolation | NetworkPolicies: apps can't reach each other unless allowed | none needed: native apps have no pods, only the gateway reaches their ports |
+| A login in front of your own app (`auth = true`) | yes, Traefik's forward-auth | yes too, Caddy's `forward_auth` (the native oauth2-proxy, or Authelia's own endpoint) |
+| Single sign-on (`sso.enable`) | Dex (default) or Authelia | Authelia only (`sso.provider = "authelia"`); Dex needs Kubernetes |
+| Catalog apps' own single sign-on (`apps.<name>.sso`) | yes | yes too, with Authelia (`sso.provider = "authelia"`); refused with Dex (Kubernetes only) |
+| Monitoring | light or full (Grafana, the Prometheus operator) | Prometheus and Alertmanager only: no Grafana |
 
-**Default:** Kubernetes, for failover and the full platform. **Pick no Kubernetes** for one small machine, or a few machines where you're fine placing apps yourself. Several machines without Kubernetes are VM-tested (`vm-no-kubernetes-multi`). See [Without Kubernetes](./without-kubernetes.md).
+**Default:** Kubernetes, for failover and the full platform. **Pick no Kubernetes** for one small machine, or a few machines where you're fine placing apps yourself. Several machines without Kubernetes are VM-tested (`vm-no-kubernetes-multi`). See [Without Kubernetes](./without-kubernetes.md) and [Single Sign-On](./sso.md).
 
 **Switching:** turning Kubernetes on keeps native apps running natively. Turning it off needs every app native first. An app's `runtime` setting moves it, and its data follows through its per-app backups: change it and push, no command to run ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)).
 
@@ -76,7 +83,7 @@ Lan apps (`exposure = "lan"`, the default) are told from the internet by the cli
 
 ## Gateway: Traefik or Cilium's
 
-| | Traefik (default) | Cilium's gateway (`ingress.implementation = "cilium"`) |
+| | Traefik (default) | Cilium's gateway (`gateway.implementation = "cilium"`) |
 |---|---|---|
 | Needs | nothing | `network.stack = "cilium"` |
 | Edge proxy (`edge.enable`) | yes (PROXY protocol) | no |
@@ -87,11 +94,11 @@ Lan apps (`exposure = "lan"`, the default) are told from the internet by the cli
 
 **Default:** Traefik, which works with the edge proxy and per-app login, and keeps lan apps on the one address. **Pick Cilium's gateway** with Cilium as the network stack and neither of those: one component fewer. Your routes are standard Gateway API either way.
 
-**Switching: live.** Change `ingress.implementation` and deploy: the Gateway and its certificates stay, the new implementation takes over the routes. VM-tested both ways (`vm-gateway-switch`).
+**Switching: live.** Change `gateway.implementation` and deploy: the Gateway and its certificates stay, the new implementation takes over the routes. VM-tested both ways (`vm-gateway-switch`).
 
 ## Storage: Longhorn or local-path
 
-| | Longhorn (default in a cluster) | local-path (`longhorn.enable = false`) |
+| | Longhorn (default in a cluster) | local-path (`storage.enable = false`) |
 |---|---|---|
 | A volume lives | replicated across nodes | on one node |
 | A node dies | the volume is still there | its volumes are down until it's back |
@@ -120,7 +127,7 @@ See [Backups](./backups.md).
 
 ## DNS provider: Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server
 
-The lab's DNS server (`pihole.enable`), at `piholeIp` (or `pihole.node`'s address without Kubernetes), is Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server (`dns.provider`). All four serve every name the lab routes (lan and public apps at the gateway, VPN-only ones at the VPN's proxy), block Steven Black's list and forward the rest to `upstreamDns`; VPN clients use any of them either way.
+The lab's DNS server (`dns.enable`), at `dns.address` (or `dns.node`'s address without Kubernetes), is Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server (`dns.provider`). All four serve every name the lab routes (lan and public apps at the gateway, VPN-only ones at the VPN's proxy), block Steven Black's list and forward the rest to `upstreamDns`; VPN clients use any of them either way.
 
 | | Pi-hole (`dns.provider = "pihole"`, default) | Blocky (`dns.provider = "blocky"`) | AdGuard Home (`dns.provider = "adguard"`) | Technitium DNS Server (`dns.provider = "technitium"`) |
 |---|---|---|---|---|

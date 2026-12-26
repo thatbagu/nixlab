@@ -30,7 +30,7 @@
 let
   d = vars._nixlab.derived;
   withKubernetes = vars.kubernetes.enable;
-  longhorn = withKubernetes && d.layers.longhorn;
+  longhorn = withKubernetes && d.layers.storage;
   masters = nixlab.nodes.masters vars;
   primary = nixlab.nodes.primaryMaster vars;
   primaryKey =
@@ -71,7 +71,7 @@ mkTool {
     [[ ''${#targets[@]} -gt 0 ]] || usage
     die() { echo "$*" >&2; exit 1; }
     ${lib.optionalString (!withKubernetes) ''
-      die "Without Kubernetes there's no control plane to join: master = true only says which node runs the core services by default (gateway.node, pihole.node, vpn.node, monitoring.node say it per service)."
+      die "Without Kubernetes there's no control plane to join: master = true only says which node runs the core services by default (gateway.node, dns.node, vpn.node, monitoring.node say it per service)."
     ''}
     ${sshHelpers}
     ${wakeHelpers}

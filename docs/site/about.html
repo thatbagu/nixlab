@@ -27,8 +27,8 @@ try {
 		<a href="about.html">About</a>
 	</nav>
 	<div class="tools">
-		<a class="version" href="https://github.com/thatbagu/nixlab/releases/tag/@VERSION@">@VERSION@</a>
-		<a class="github" href="https://github.com/thatbagu/nixlab" aria-label="nixlab on GitHub">
+		<a class="version" href="https://github.com/nixlab-sh/nixlab/releases/tag/@VERSION@">@VERSION@</a>
+		<a class="github" href="https://github.com/nixlab-sh/nixlab" aria-label="nixlab on GitHub">
 			<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
 		</a>
 		<button class="theme" title="Light or dark" aria-label="Light or dark"></button>
@@ -41,11 +41,23 @@ try {
 	runs: every machine and app described in <b>one place</b>, checked before it deploys, and rebuilt the
 	same way every time. It's <b>free and open source</b>, and it will <b>stay that way forever</b>.
 </blockquote>
-<div class="facts">
-	<div><span>Beta</span>0.x: a minor release may ask something of you, and its notes say what</div>
-	<div><span>Runs daily</span>on its author's three-node lab</div>
-	<div><span>VM-tested</span>every change boots real clusters in QEMU</div>
-	<div><span>MIT</span>free and open source, for good</div>
+<div class="cards facts">
+	<div class="card"><h3>Beta</h3><p>0.x: a minor release may ask a step of you, and its notes say which (<a href="docs/upgrade-notes.html#upgrading-from-v0330">an example</a>).</p></div>
+	<div class="card"><h3>One maintainer, for now</h3><p>Your lab keeps working on its pinned release whatever happens, and its data is plain NixOS and restic.</p></div>
+	<div class="card"><h3>No lock-in</h3><p>Backups are restic repositories any restic install restores; your config is your own git repo.</p></div>
+	<div class="card"><h3>VM-tested</h3><p>Every change boots real clusters in QEMU before it merges.</p></div>
+	<div class="card"><h3>Runs daily</h3><p>On its author's three-node lab.</p></div>
+	<div class="card"><h3>MIT</h3><p>Free and open source, for good.</p></div>
+</div>
+<p>We want more maintainers: start with a <a href="docs/catalog-entries.html">catalog entry</a>, then review and merge rights (<a href="https://github.com/nixlab-sh/nixlab/blob/main/GOVERNANCE.md">how</a>).</p>
+<!-- Generated at build time (tools/ci/build-site.sh), from this checkout's
+     own git history: never a hand-kept number. -->
+<div class="stats">
+	<div><span>@VERSION@</span>latest release, @RELEASE_DATE@ (<a href="https://github.com/nixlab-sh/nixlab/blob/main/CHANGELOG.md">changelog</a>)</div>
+	<div><span>@LAST_COMMIT_DATE@</span>last commit</div>
+	<div><span>@RELEASES_COUNT@</span>releases</div>
+	<div><span>@CONTRIBUTORS_COUNT@</span>contributors (<code>git shortlog -sne</code>)</div>
+</div>
 </div>
 
 <!-- roadmap:start: tools/ci/build-site.sh puts docs/roadmap.md's stages
@@ -58,31 +70,37 @@ item for more, or read the <a href="docs/roadmap.html">full roadmap</a>.</p>
 
 <h2>The project</h2>
 <div class="cards">
-	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/CHANGELOG.md">
+	<a class="card" href="https://github.com/nixlab-sh/nixlab/blob/main/CHANGELOG.md">
 		<h3>Changelog</h3><p>What each release changed, and what upgrading asks of you.</p>
 	</a>
-	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/CONTRIBUTING.md">
+	<a class="card" href="https://github.com/nixlab-sh/nixlab/blob/main/CONTRIBUTING.md">
 		<h3>Contributing</h3><p>How to send a change; good first issues are labeled.</p>
 	</a>
-	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/SECURITY.md">
+	<a class="card" href="https://github.com/nixlab-sh/nixlab/blob/main/SECURITY.md">
 		<h3>Security</h3><p>Report a security problem privately.</p>
 	</a>
-	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/GOVERNANCE.md">
+	<a class="card" href="https://github.com/nixlab-sh/nixlab/blob/main/GOVERNANCE.md">
 		<h3>Governance</h3><p>Who decides what, and how.</p>
 	</a>
-	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/AI_DISCLOSURE.md">
+	<a class="card" href="https://github.com/nixlab-sh/nixlab/blob/main/CODE_OF_CONDUCT.md">
+		<h3>Code of conduct</h3><p>What's expected when you take part.</p>
+	</a>
+	<a class="card" href="https://github.com/nixlab-sh/nixlab/blob/main/AI_DISCLOSURE.md">
 		<h3>AI disclosure</h3><p>How AI tools are used in building nixlab.</p>
 	</a>
+	<a class="card" href="https://github.com/nixlab-sh/nixlab/discussions">
+		<h3>Discussions</h3><p>Ask a question, show what you built, or just say hello.</p>
+	</a>
 	<a class="card" href="docs/showcase.html">
-		<h3>Labs running nixlab</h3><p>Real setups to learn from; add yours.</p>
+		<h3>Labs running nixlab</h3><p>Real setups to learn from -- every one started as someone's first. Add yours.</p>
 	</a>
 </div>
 
 <footer>
 	MIT licensed ·
-	<a href="https://github.com/thatbagu/nixlab">GitHub</a> ·
-	<a href="https://github.com/thatbagu/nixlab/releases">Releases</a> ·
-	<a href="https://github.com/thatbagu/nixlab/discussions">Discussions</a>
+	<a href="https://github.com/nixlab-sh/nixlab">GitHub</a> ·
+	<a href="https://github.com/nixlab-sh/nixlab/releases">Releases</a> ·
+	<a href="https://github.com/nixlab-sh/nixlab/discussions">Discussions</a>
 </footer>
 
 <script src="site.js"></script>

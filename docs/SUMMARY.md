@@ -4,6 +4,7 @@
 
 - [Choose Your Setup](./choosing.md)
 - [Getting Started](./getting-started.md)
+  - [Try it](./try.md)
   - [One Machine](./single-node.md)
   - [Without Kubernetes](./without-kubernetes.md)
 - [How It Works](./how-it-works.md)
@@ -11,10 +12,12 @@
 - [Apps](./apps.md)
   - [App Catalog](./catalog.md)
     <!-- BEGIN nixlab apps: written by `nix run .#fix` (one line per catalog entry, its meta.guide nested under it); don't edit -->
+    - [Audiobookshelf](./apps/audiobookshelf.md)
     - [Forgejo](./apps/forgejo.md)
     - [Home Assistant](./apps/home-assistant.md)
     - [Immich](./apps/immich.md)
     - [Jellyfin](./apps/jellyfin.md)
+    - [Navidrome](./apps/navidrome.md)
     - [Nextcloud](./apps/nextcloud.md)
       - [Nextcloud Guide](./nextcloud.md)
     - [Signal Proxy](./apps/signal-proxy.md)
@@ -45,7 +48,21 @@
   - [Backups & Restore](./backups.md)
   - [Monitoring & Alerts](./monitoring.md)
   - [Staying Up to Date](./updates-basics.md)
+    - [Upgrade Notes](./upgrade-notes.md)
   - [Troubleshooting](./troubleshooting.md)
+
+# Moving to nixlab
+
+- [Overview](./moving-to-nixlab.md)
+- [Coming From Your Own Flake](./coming-from-nixos.md)
+- [Coming From Docker Compose](./coming-from-docker-compose.md)
+- [Coming From Unraid](./coming-from-unraid.md)
+- [Coming From TrueNAS SCALE](./coming-from-truenas.md)
+- [Coming From App Platforms](./coming-from-app-platforms.md)
+- [Coming From Proxmox](./coming-from-proxmox.md)
+- [Coming From Kubernetes](./coming-from-kubernetes.md)
+- [Coming From Synology](./coming-from-synology.md)
+- [Bringing Your Data](./importing-data.md)
 
 # Advanced
 
@@ -53,6 +70,7 @@
 - [Understand It](./understand.md)
   - [Choosing the Core](./choices.md)
   - [Architecture](./architecture.md)
+  - [Architecture Direction](./architecture-direction.md)
   - [Platform Services](./services.md)
   - [Managing Secrets](./secrets.md)
   - [Updates](./updates.md)

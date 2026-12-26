@@ -38,15 +38,15 @@ in
     single = bool "profile = \"single\": the whole platform on one machine (docs/single-node.md). Longhorn, MetalLB and Argo CD are off by default, every service is on the node's address.";
     singleNode = raw "With profile = \"single\" and one node: that node (unset settings left out), else null.";
     kube = bool "Kubernetes runs (kubernetes.enable): without it, no layer does.";
-    nativeVpn = bool "The VPN runs natively on the master, without Kubernetes (modules/nixos/native/vpn).";
+    nativeVpn = bool "The VPN runs natively on the master, without Kubernetes (modules/core/vpn/wireguard).";
     # The platform's layers: with all of them off, nixlab is k3s on NixOS.
     layers = {
       gitops = bool "Argo CD or Flux deploys from the rendered branch (off: k3s applies the manifests itself).";
       metallb = bool "MetalLB (off: k3s' built-in service load balancer, or Cilium's).";
       ingress = bool "The gateway (Gateway API).";
       certManager = bool "cert-manager: TLS certificates.";
-      longhorn = bool "Longhorn (off: k3s' local-path storage).";
-      pihole = bool "Pi-hole: LAN DNS (off: the VPN uses upstreamDns).";
+      storage = bool "Longhorn (off: k3s' local-path storage).";
+      dns = bool "The lab's DNS server (off: the VPN uses upstreamDns).";
       vpn = bool "WireGuard.";
     };
     isNode = function types.bool "Whether a setting naming a node (nas.node, ups.node, tailscale.routers) names one: its key in nodes, or its hostname.";
@@ -57,7 +57,7 @@ in
     };
     namespaces = value (types.attrsOf types.str) "The platform's namespaces.";
     # Without Kubernetes, where each core service runs (gateway.node,
-    # pihole.node, vpn.node, monitoring.node; default the first master):
+    # dns.node, vpn.node, monitoring.node; default the first master):
     # its node's hostname and fixed address, both null when it doesn't run
     # (with Kubernetes, k3s schedules them).
     core = lib.genAttrs coreServices (service: {
@@ -85,8 +85,8 @@ in
       metallb = config.metallb.enable;
       ingress = config.ingress.enable;
       certManager = config.certManager.enable;
-      longhorn = config.longhorn.enable;
-      pihole = config.pihole.enable;
+      storage = config.storage.enable;
+      dns = config.dns.enable;
       vpn = config.vpn.enable;
     };
     isNode = nodesLib.isNode config;
@@ -139,7 +139,5 @@ in
   # Authelia's, not Dex's).
   config._nixlab.derived.features.sso =
     config.sso.enable
-    && (
-      d.kube || nixlab.interfaces.modules.core-sso.providers.${config.sso.provider}.capabilities.native
-    );
+    && (d.kube || nixlab.core.sso.providers.${config.sso.provider}.capabilities.native);
 }

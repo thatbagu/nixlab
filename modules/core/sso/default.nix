@@ -21,8 +21,8 @@
 #               by its own design), so every client here is public (PKCE,
 #               no secret, docs/sso.md)
 # Every provider is a folder here (providers/<provider>/), its contract.nix
-# the interface below (modules/k8s/nixidy.nix and modules/nixos/base/
-# node.nix derive their own standalone imports from the same listing): no
+# the interface below, its native.nix (if it has one) this file's own
+# nixosModules (modules/nixos/base/node.nix imports it in one line): no
 # hand list to keep in sync with providers/. A new provider needs its
 # contract.nix (the fields below), its kubernetes.nix (and, once one needs
 # it, its native.nix: capabilities.native = true) and the sso.provider value
@@ -42,7 +42,7 @@
 #   forwardAuth   derived -> net (nixlab.net, its caller's own: this
 #                 contract loads before nixlab is built) -> its
 #                 forward-auth endpoint for apps.<name>.auth (modules/k8s/
-#                 apps/auth.nix, modules/nixos/native/gateway), or null:
+#                 apps/auth.nix, modules/core/gateway/caddy), or null:
 #                 that stays the generic oauth2-proxy, a client of a
 #                 public provider, when a provider has none (Dex)
 #   usersSource   where it gets who's signing in ("vpn": the VPN's own
@@ -83,6 +83,22 @@ rec {
   providers = lib.genAttrs (lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
   )) (p: import (./providers + "/${p}/contract.nix") { inherit lib; });
+  # Every provider's own NixOS module (native.nix, self-gated: Authelia's -
+  # Dex has none, capabilities.native = false), providers/'s own lexical
+  # order: modules/nixos/base/node.nix needs one line to import it, instead
+  # of re-deriving this same providers/ listing itself (docs/architecture-
+  # direction.md, "One folder per feature"). No kubernetesModules here
+  # (unlike core/dns/): a standalone provider's kubernetes.nix is picked up
+  # by contract field alone (modules/k8s/platform/core/sso.nix, the
+  # selected provider's own, never every provider's at once), and Dex's
+  # isn't a self-gated nixidy module at all - its one consumer
+  # (modules/k8s/platform/vpn/) calls it directly, with its own arguments.
+  nixosModules = lib.concatMap (
+    p:
+    lib.optional (builtins.pathExists (./providers + "/${p}/native.nix")) (
+      ./providers + "/${p}/native.nix"
+    )
+  ) (lib.attrNames providers);
   # Every client in nixlab.sso.clients is nixlab's own (above): either your
   # own sso.clients, a catalog app it generated the client for, or a
   # platform web UI's login - never a third party asking a user to approve

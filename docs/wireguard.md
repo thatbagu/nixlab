@@ -8,7 +8,7 @@ The VPN uses its own `/24`, `vpn.subnet` in `vars.nix` (default `10.0.100.0/24`)
 
 The WireGuard pod runs two containers (three with [SSO](./sso.md), which adds Dex):
 
-- **wireguard**: the VPN server on UDP port 51820 (`vars.wireguardIp`)
+- **wireguard**: the VPN server on UDP port 51820 (`vars.vpn.address`)
 - **caddy sidecar** (with [single sign-on](./glossary.md#sso) or a VPN-only app): an HTTPS proxy on TCP port 443 (`10.0.100.1`), the only way into your [VPN-only apps](#vpn-only-apps) and into single sign-on
 
 ## VPN-only apps
@@ -40,7 +40,7 @@ The VPN uses `10.0.100.0/24`:
 - `10.0.100.1` - WireGuard server (caddy sidecar also listens here)
 - `10.0.100.2` and up - clients (assigned per user in `vars.wireguardUsers`)
 
-DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`. Without Kubernetes, Pi-hole runs on the master and VPN clients reach it at the VPN server's address (`10.0.100.1`).
+DNS for VPN clients is `vars.dns.address` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`. Without Kubernetes, Pi-hole runs on the master and VPN clients reach it at the VPN server's address (`10.0.100.1`).
 
 ## Adding a user
 
@@ -149,7 +149,7 @@ Install [WireGuard for Windows](https://www.wireguard.com/install/). Use "Import
 The `group` field decides what a peer may reach through the tunnel, and the WireGuard server **enforces** it (the `NIXLAB-WG-PEERS` iptables chain, in the WireGuard pod, or without Kubernetes on the master; emptied and refilled whenever the VPN restarts, so a removed or demoted user loses their access at the deploy):
 
 - `admin` - unrestricted: LAN, cluster, internet egress through home, other peers (any group's: a restricted peer can answer an admin, but not start a connection itself). Its `allowedNetworks` isn't used: to restrict a peer, put it in another group.
-- every other group - only DNS (port 53, at the clients' DNS server), the Caddy proxy (the VPN server address, port 443: single sign-on and the VPN-only apps) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped. The gateway too, unless the group's networks include its address (`nginxIp`; without Kubernetes, the master's address, where Caddy serves the apps): `family`'s LAN does, `friends` and `guests` reach no apps until you give them its address.
+- every other group - only DNS (port 53, at the clients' DNS server), the Caddy proxy (the VPN server address, port 443: single sign-on and the VPN-only apps) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped. The gateway too, unless the group's networks include its address (`gateway.address`; without Kubernetes, the master's address, where Caddy serves the apps): `family`'s LAN does, `friends` and `guests` reach no apps until you give them its address.
 
 A `group` that isn't one of these (or of `vpn.groups`) is a configuration error.
 
@@ -178,7 +178,7 @@ vpn.groups = {
 
 `AllowedIPs` in the client config decides what the device sends into the tunnel; the group decides what the server lets through.
 
-- **Non-admin peers**: route only what the group allows, e.g. `10.0.100.0/24, <piholeIp>/32` plus the group's networks. A full tunnel (`0.0.0.0/0`) on a non-admin peer sends all its internet traffic into the VPN, where it is dropped: the device loses internet while the VPN is on.
+- **Non-admin peers**: route only what the group allows, e.g. `10.0.100.0/24, <dns.address>/32` plus the group's networks. A full tunnel (`0.0.0.0/0`) on a non-admin peer sends all its internet traffic into the VPN, where it is dropped: the device loses internet while the VPN is on.
 - **Admin peers**: a full tunnel (`0.0.0.0/0, ::/0`) works and protects you on untrusted Wi-Fi, at the cost of your home upload bandwidth.
 - Don't add a `/24` that's commonly used by other networks (e.g. your LAN's `192.168.1.0/24`) to a device that travels: on a hotel or friend's network using the same range, its local traffic would go into the tunnel. Prefer single addresses (`/32`) for what it needs.
 

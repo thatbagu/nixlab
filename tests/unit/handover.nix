@@ -375,11 +375,9 @@ in
           userVars =
             (import ../../modules/vars {
               inherit lib;
-              nixlab = import ../../lib {
-                inherit lib;
-                extraCatalog = extra;
-                inherit (nixlabDeps) handover interfaces;
-              };
+              # nixlabDeps.mkNixlab gives nixlab.core too (tests/nixlab-
+              # deps.nix), which options.nix's aspect enums read.
+              nixlab = nixlabDeps.mkNixlab extra;
             } { vars = lib.recursiveUpdate baseVars { inherit apps; }; }).vars;
         };
       # An entry that can't carry its data.
@@ -626,11 +624,9 @@ in
           userVars =
             (import ../../modules/vars {
               inherit lib;
-              nixlab = import ../../lib {
-                inherit lib;
-                extraCatalog = extra;
-                inherit (nixlabDeps) handover interfaces;
-              };
+              # nixlabDeps.mkNixlab gives nixlab.core too (tests/nixlab-
+              # deps.nix), which options.nix's aspect enums read.
+              nixlab = nixlabDeps.mkNixlab extra;
             } { vars = lib.recursiveUpdate baseVars { inherit apps; }; }).vars;
         };
       # whoami (its image): one switch refused, and one it can't make.
@@ -963,7 +959,7 @@ in
       ) "takeover.after on Kubernetes: a Job after the app's workload, its own hook")
       (is (
         let
-          services = nativeNode'.systemd.services;
+          inherit (nativeNode'.systemd) services;
           afterUnit = services."nixlab-handover-after-${appUnit}";
           appService = lib.head services."nixlab-handover-${appUnit}".before;
         in
@@ -989,7 +985,7 @@ in
       (is
         (
           let
-            services = withRunningNode.systemd.services;
+            inherit (withRunningNode.systemd) services;
             unit = services."nixlab-handover-running-${appName}";
             # Its own unit (handoverUnitsOf's; the takeover's `before` has it
             # too, the same way the takeover.after test above reads it).

@@ -80,7 +80,7 @@ let
     };
     "nixlab.storage" = {
       title = "Storage";
-      text = "Longhorn's volumes and disks (`longhorn.enable`) and its gated updates (`longhorn.autoUpdate`, [Longhorn upgrades](./services.md#longhorn-upgrades)), and a volume the render moves to another storage class.";
+      text = "Longhorn's volumes and disks (`storage.enable`) and its gated updates (`storage.longhorn.autoUpdate`, [Longhorn upgrades](./services.md#longhorn-upgrades)), and a volume the render moves to another storage class.";
     };
     "nixlab.certificates" = {
       title = "Certificates";
