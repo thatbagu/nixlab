@@ -541,8 +541,13 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
+      # macOS on main (and by hand), not on every pull request: GitHub's
+      # macOS runners are scarce, and a job that waits too long for one is
+      # cancelled, failing ci-ok for no fault of the change. Releases wait
+      # for main's CI, so a pull request that breaks macOS is still caught
+      # before it ships.
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     name: portable (${{ matrix.os }})
     steps:
