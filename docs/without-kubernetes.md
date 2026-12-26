@@ -1,5 +1,7 @@
 # Without Kubernetes
 
+Haven't chosen yet? See [the full comparison](./choices.md#kubernetes-or-not) for every difference, side by side.
+
 For one small machine, Kubernetes can be more than you need. With
 
 ```nix
@@ -64,6 +66,17 @@ Unit-tested (each service moved, what follows it, the refusals); `vm-no-kubernet
 - **Their secrets,** from `secrets/k8s/` as usual (`secretEnv`).
 - **The rest of the node side:** nightly or continuous upgrades, impermanence, disk encryption, the NAS, the UPS.
 
+## What's not there (yet)
+
+The platform's Kubernetes layers don't run, and have no native replacement yet:
+- **Dex:** needs Kubernetes (it's the VPN pod's own). [Authelia](./sso.md#authelia) runs natively instead, with catalog apps' own single sign-on (`apps.<name>.sso`) working the same way it does on Kubernetes: the client's secret is delivered the same way (sops, never the Nix store), and a login in front of your own app (`auth = true`) works on either runtime, with either provider; see the [full comparison](./choices.md#kubernetes-or-not);
+- Grafana and the Kubernetes-specific alerts (backups, certificates, Longhorn);
+- ExternalDNS (public DNS records for apps; DDNS above covers the VPN's).
+
+These are turned off by default with `kubernetes.enable = false`. An app that needs Kubernetes, such as `nixlab.webApp`, `chartApp`, `composeApp` or a native app's Kubernetes [runtime](./glossary.md#runtime), stops the build with its name, so nothing is silently skipped.
+
+This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, Pi-hole on the worker, and with the worker down, the master's app keeps working while the worker's fails) and `vm-exposure` (from outside `lan.subnet` a public app answers and a lan app refuses; from inside, both answer). The native versions of the layers above come next.
+
 ## LAN DNS
 
 With `dns.enable = true;`, Pi-hole runs natively on the master (or `dns.node`) as your LAN's DNS server, with ad blocking (Steven Black's list, from nixpkgs, so it updates when nixlab does), and every app's name points at the gateway. Point your router's DHCP DNS at Pi-hole's node. With `dns.provider = "blocky"`, `"adguard"` or `"technitium"`, Blocky (nixpkgs' `services.blocky`), AdGuard Home (nixpkgs' `services.adguardhome`) or Technitium DNS Server (nixpkgs' `services.technitium-dns-server`, configured through its own API after every start) runs there instead, with the same names, list and upstream ([Choosing the Core](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)).
@@ -93,17 +106,6 @@ Notifications use the same `monitoring.alerts` settings and secrets as the clust
 ## Status page
 
 With `statusPage.enable = true;`, Gatus runs on the gateway's node at `https://status.<domain>`, with a monitor per native app (at its `healthcheck` path, `/` by default).
-
-## What's not there (yet)
-
-The platform's Kubernetes layers don't run, and have no native replacement yet:
-- **Dex:** needs Kubernetes (it's the VPN pod's own). [Authelia](./sso.md#authelia) runs natively instead, with catalog apps' own single sign-on (`apps.<name>.sso`) working the same way it does on Kubernetes: the client's secret is delivered the same way (sops, never the Nix store), and a login in front of your own app (`auth = true`) works on either runtime, with either provider; see the [full comparison](./choices.md#kubernetes-or-not);
-- Grafana and the Kubernetes-specific alerts (backups, certificates, Longhorn);
-- ExternalDNS (public DNS records for apps; DDNS above covers the VPN's).
-
-These are turned off by default with `kubernetes.enable = false`. An app that needs Kubernetes, such as `nixlab.webApp`, `chartApp`, `composeApp` or a native app's Kubernetes [runtime](./glossary.md#runtime), stops the build with its name, so nothing is silently skipped.
-
-This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, Pi-hole on the worker, and with the worker down, the master's app keeps working while the worker's fails) and `vm-exposure` (from outside `lan.subnet` a public app answers and a lan app refuses; from inside, both answer). The native versions of the layers above come next.
 
 ## Switching back
 
