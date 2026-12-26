@@ -1,6 +1,6 @@
 // nixlab's Renovate preset: what's pinned in a nixlab repo, and how updates
 // land. The nixlab repo and homelab repos extend it:
-//   { extends: ["github>thatbagu/nixlab//renovate/default.json5"] }
+//   { extends: ["github>nixlab-sh/nixlab//renovate/default.json5"] }
 // Renovate opens one pull request per app (the groups `nix run .#fix` writes
 // into the repo's renovate.json5: an app's chart, the chart's images and its
 // own images together); CI tests it. Digests, patches and minor versions
@@ -75,12 +75,12 @@
     },
     {
       // The nixlab release a homelab repo pins (flake.nix's
-      // github:thatbagu/nixlab/vX.Y.Z); flake.lock follows in the fixup below.
+      // github:nixlab-sh/nixlab/vX.Y.Z); flake.lock follows in the fixup below.
       customType: "regex",
       description: "nixlab release",
       managerFilePatterns: ["/(^|/)flake\\.nix$/"],
-      matchStrings: ['github:thatbagu/nixlab/(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)'],
-      depNameTemplate: "thatbagu/nixlab",
+      matchStrings: ['github:nixlab-sh/nixlab/(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)'],
+      depNameTemplate: "nixlab-sh/nixlab",
       datasourceTemplate: "github-tags",
     },
   ],
@@ -112,7 +112,7 @@
       // A new nixlab minor release may ask something of you (its notes say
       // so under Upgrading): it waits for you. Patch releases merge by
       // themselves, like other fixes.
-      matchPackageNames: ["thatbagu/nixlab"],
+      matchPackageNames: ["nixlab-sh/nixlab"],
       matchUpdateTypes: ["minor", "major"],
       automerge: false,
       labels: ["nixlab-release"],

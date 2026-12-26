@@ -4,7 +4,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 
 ## Your repo
 
-`nix flake init -t github:thatbagu/nixlab/v0.40.0` gives your repo these workflows in `.github/workflows/`:
+`nix flake init -t github:nixlab-sh/nixlab/v0.40.0` gives your repo these workflows in `.github/workflows/`:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -40,7 +40,7 @@ nix build .#nixosConfigurations.<node>.config.system.build.toplevel   # build on
 
 ## How nixlab is tested
 
-Everything is a `nix flake check` check, defined in [`tests/`](https://github.com/thatbagu/nixlab/tree/main/tests). The starter repo's `vars.nix` has only placeholders, so the tests build a small **fake cluster** (two nodes, two VPN users, example secrets) and variants of it, each with the same `mkNixlab` your repo uses:
+Everything is a `nix flake check` check, defined in [`tests/`](https://github.com/nixlab-sh/nixlab/tree/main/tests). The starter repo's `vars.nix` has only placeholders, so the tests build a small **fake cluster** (two nodes, two VPN users, example secrets) and variants of it, each with the same `mkNixlab` your repo uses:
 
 The checks fall into a few kinds (`nix flake show` lists every one):
 
@@ -84,7 +84,7 @@ nixlab's own updates come from Renovate (`renovate.yml`, with the same preset as
 ### Running the tests locally
 
 ```bash
-git clone https://github.com/thatbagu/nixlab && cd nixlab
+git clone https://github.com/nixlab-sh/nixlab && cd nixlab
 nix flake check                                            # everything (needs KVM for the VM tests)
 nix build -L .#checks.x86_64-linux.features                # one check, with its log
 nix build -L .#checks.x86_64-linux.vm-cluster              # one VM test
@@ -101,7 +101,7 @@ cd myinfra && nix flake check --override-input nixlab path:/path/to/nixlab
 
 ### Where tests live
 
-[`tests/default.nix`](https://github.com/thatbagu/nixlab/blob/main/tests/default.nix) only puts the checks together; the tests are in:
+[`tests/default.nix`](https://github.com/nixlab-sh/nixlab/blob/main/tests/default.nix) only puts the checks together; the tests are in:
 
 | File | What's in it | Add here |
 |---|---|---|
@@ -132,7 +132,7 @@ nix run .#check -- coverage                 # lib.testCoverage as a table (uncov
 
 ### Writing a test
 
-Tests are Nix data, compiled by [`tests/lib.nix`](https://github.com/thatbagu/nixlab/blob/main/tests/lib.nix). A test is a list of steps:
+Tests are Nix data, compiled by [`tests/lib.nix`](https://github.com/nixlab-sh/nixlab/blob/main/tests/lib.nix). A test is a list of steps:
 
 | Step | Meaning |
 |---|---|

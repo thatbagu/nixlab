@@ -984,9 +984,9 @@ fix() {
   fi
   # A new nixlab release in flake.nix (Renovate changes the tag): its entry
   # in flake.lock follows.
-  if [[ -f flake.nix && -f flake.lock ]] && grep -qE 'nixlab\.url[[:space:]]*=[[:space:]]*"github:thatbagu/nixlab/v' flake.nix; then
+  if [[ -f flake.nix && -f flake.lock ]] && grep -qE 'nixlab\.url[[:space:]]*=[[:space:]]*"github:nixlab-sh/nixlab/v' flake.nix; then
     local want locked
-    want=$(grep -oE 'github:thatbagu/nixlab/v[0-9.]+' flake.nix | head -1); want=${want##*/}
+    want=$(grep -oE 'github:nixlab-sh/nixlab/v[0-9.]+' flake.nix | head -1); want=${want##*/}
     locked=$(jq -r '.nodes.nixlab.original.ref // ""' flake.lock)
     if [[ -n $want && $want != "$locked" ]]; then
       nix flake update nixlab >&2 || failed=1

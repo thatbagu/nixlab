@@ -24,4 +24,4 @@ The [Guide](./getting-started.md) is enough to run a lab. This half is for when 
 
 - **[Developing nixlab](./developing.md):** the repository, adding a setting, a catalog app, a platform service or a command, and the docs.
 - **[Testing & CI](./testing.md):** your repo's workflows, every kind of check nixlab runs, running and writing tests.
-- **[CONTRIBUTING.md](https://github.com/thatbagu/nixlab/blob/main/CONTRIBUTING.md):** pull requests and code style.
+- **[CONTRIBUTING.md](https://github.com/nixlab-sh/nixlab/blob/main/CONTRIBUTING.md):** pull requests and code style.

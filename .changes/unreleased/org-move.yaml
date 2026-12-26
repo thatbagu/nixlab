@@ -1,0 +1,9 @@
+kind: Upgrading
+body: |-
+  **nixlab moved to the nixlab-sh organization: github.com/nixlab-sh/nixlab.**
+  Old github.com/thatbagu/nixlab URLs, clones and flake inputs redirect, so
+  nothing breaks; new labs' template, the quick start, the Renovate preset
+  (`local>nixlab-sh/nixlab//renovate/default.json5`) and the docs use the
+  new path. Optionally update your lab's `flake.nix` input to
+  `github:nixlab-sh/nixlab/<version>` and its `renovate.json5` preset; the
+  binary cache (thatbagu0nixlab.cachix.org) keeps its name.

@@ -48,7 +48,7 @@ How reachable an app is, set with `apps.<name>.exposure`: `lan` (your network an
 
 ### Flake
 
-A Nix project with a `flake.nix` that pins exactly which versions of everything it uses. Your lab is a flake: its `flake.nix` uses nixlab as an input (`inputs.nixlab.url = "github:thatbagu/nixlab/<release>"`), so upgrading nixlab means changing that one line. See [Your repo is your lab](./how-it-works.md#your-repo-is-your-lab).
+A Nix project with a `flake.nix` that pins exactly which versions of everything it uses. Your lab is a flake: its `flake.nix` uses nixlab as an input (`inputs.nixlab.url = "github:nixlab-sh/nixlab/<release>"`), so upgrading nixlab means changing that one line. See [Your repo is your lab](./how-it-works.md#your-repo-is-your-lab).
 
 ### GitOps
 

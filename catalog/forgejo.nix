@@ -146,7 +146,7 @@ in
     mirrors = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      example = [ "https://github.com/thatbagu/nixlab" ];
+      example = [ "https://github.com/nixlab-sh/nixlab" ];
       description = ''Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`.'';
     };
   };
