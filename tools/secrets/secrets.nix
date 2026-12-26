@@ -509,7 +509,7 @@ mkTool {
     remove_recipient() {
       local pub=''${1:?usage: nixlab secrets remove-recipient <age public key>}
       need_sops_yaml
-      local mine; mine=$(age-keygen -y "$AGE_KEY" 2>/dev/null || true)
+      local mine; mine=$(age-keygen -y "$SOPS_AGE_KEY_FILE" 2>/dev/null || true)
       [[ "$pub" != "$mine" ]] || { echo "That's the key you're running this with: point SOPS_AGE_KEY_FILE at a different one first, or this would lock you out." >&2; exit 1; }
       local cluster_pub; cluster_pub=$(sops -d --extract '["cluster_age_key"]' "$SECRETS" 2>/dev/null | age-keygen -y 2>/dev/null || true)
       [[ "$pub" != "''${cluster_pub:-__none__}" ]] || { echo "That's the cluster's own key (nixlab secrets split-key made it): leave it, or give the cluster a new one with split-key again by hand." >&2; exit 1; }
@@ -540,14 +540,14 @@ mkTool {
     backup_key() {
       local force=0 a
       for a in "$@"; do [[ "$a" != --force-stdout ]] || force=1; done
-      [[ -r "$AGE_KEY" ]] || { echo "No age key at $AGE_KEY." >&2; exit 1; }
+      [[ -r "$SOPS_AGE_KEY_FILE" ]] || { echo "No age key at $SOPS_AGE_KEY_FILE." >&2; exit 1; }
       if [[ ! -t 1 && $force == 0 ]]; then
         echo "Refusing: stdout isn't a terminal, so this would put your age key into a file or a log. Run it in a terminal; --force-stdout only if you understand that and still want it printed." >&2
         exit 1
       fi
       local key pub
-      key=$(cat "$AGE_KEY")
-      pub=$(age-keygen -y "$AGE_KEY" 2>/dev/null)
+      key=$(cat "$SOPS_AGE_KEY_FILE")
+      pub=$(age-keygen -y "$SOPS_AGE_KEY_FILE" 2>/dev/null)
       cat <<EOF2
 
     ==> Your lab's age key. Without it, and without a second recipient
@@ -566,8 +566,8 @@ mkTool {
       if [[ -t 0 ]]; then read -r -p "Stored it offline? Type 'yes' to confirm: " a </dev/tty
       else read -r a; fi
       [[ "''${a:-}" == yes ]] || { echo "Not confirmed: nothing recorded. Run it again once you have." >&2; exit 1; }
-      printf 'confirmed: %s\n' "$(date -Is)" > "$AGE_KEY.backup-confirmed"
-      echo "Recorded that you confirmed it (never the key itself): $AGE_KEY.backup-confirmed"
+      printf 'confirmed: %s\n' "$(date -Is)" > "$SOPS_AGE_KEY_FILE.backup-confirmed"
+      echo "Recorded that you confirmed it (never the key itself): $SOPS_AGE_KEY_FILE.backup-confirmed"
     }
 
     # --- the nodes' secrets: secrets.yaml's top-level keys -------------------

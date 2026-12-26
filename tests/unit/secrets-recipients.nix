@@ -16,6 +16,9 @@
 let
   SECOND = ../vm/age-key.txt;
   # sops with only the given key (it would also try ~/.config/sops/age/keys.txt).
+  # A plain bash path (the setup copies ${SECOND} to ../second.key: toString
+  # on a path loses its store context, so it must be copied in, not
+  # referenced in place, the way the other sandbox tests copy their keys).
   alone = key: "HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent SOPS_AGE_KEY_FILE=${key} sops -d";
   k8sFile = "secrets/k8s/pihole-system/pihole-admin.yaml";
   sums = "sha256sum .sops.yaml | cut -d' ' -f1";
@@ -33,9 +36,11 @@ in
       sops
     ]);
     setup = ''
-      cp -r ${../../template} repo && chmod -R u+w repo && cd repo
+      cp -r ${../../template} repo && chmod -R u+w repo
+      cp ${SECOND} second.key
+      cd repo
       printf 'pw-test-1\npw-test-1\n' | nixlab-init >/dev/null
-      second_pub=$(age-keygen -y ${SECOND})
+      second_pub=$(age-keygen -y ../second.key)
       primary_pub=$(age-keygen -y "$HOME/.config/sops/age/keys.txt")
       cluster_pub=$(sops -d --extract '["cluster_age_key"]' secrets.yaml | age-keygen -y)
     '';
@@ -46,7 +51,7 @@ in
       }
       {
         desc = "the published test key doesn't decrypt secrets.yaml yet";
-        fail = "${alone (toString SECOND)} secrets.yaml >/dev/null 2>&1";
+        fail = "${alone "../second.key"} secrets.yaml >/dev/null 2>&1";
       }
       {
         desc = "add-recipient refuses something that isn't an age recipient";
@@ -62,11 +67,11 @@ in
       }
       {
         desc = "either key now decrypts secrets.yaml";
-        succeed = "${alone (toString SECOND)} secrets.yaml >/dev/null && sops -d secrets.yaml >/dev/null";
+        succeed = "${alone "../second.key"} secrets.yaml >/dev/null && sops -d secrets.yaml >/dev/null";
       }
       {
         desc = "either key now decrypts a cluster Secret too";
-        succeed = "${alone (toString SECOND)} ${k8sFile} >/dev/null && sops -d ${k8sFile} >/dev/null";
+        succeed = "${alone "../second.key"} ${k8sFile} >/dev/null && sops -d ${k8sFile} >/dev/null";
       }
       {
         desc = "doctor: a second recipient is enough, even without a confirmed backup";
@@ -101,7 +106,7 @@ in
       }
       {
         desc = "the published test key no longer decrypts anything";
-        succeed = "! ${alone (toString SECOND)} secrets.yaml >/dev/null 2>&1 && ! ${alone (toString SECOND)} ${k8sFile} >/dev/null 2>&1";
+        succeed = "! ${alone "../second.key"} secrets.yaml >/dev/null 2>&1 && ! ${alone "../second.key"} ${k8sFile} >/dev/null 2>&1";
       }
       {
         desc = "your own key still decrypts everything";
