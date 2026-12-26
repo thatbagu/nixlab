@@ -144,7 +144,7 @@ let
       # (nativeSsoSecretFile).
       // lib.optionalAttrs (ssoOn name a) {
         sso = {
-          inherit (vars.sso) issuer;
+          issuer = vars.sso.issuer name;
           clientId = name;
           secretFile = if rt == "kubernetes" then "${ssoDir}/client-secret" else nativeSsoSecretFile name;
           # With the internal CA: a CA bundle that trusts the provider's

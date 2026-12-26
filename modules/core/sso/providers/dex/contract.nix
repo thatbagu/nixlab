@@ -22,9 +22,11 @@
     adminUi = false;
   };
   # https://auth.<domain>, the same URL Dex's own config
-  # (kubernetes.nix dexConfig) is built from (modules/vars/derived/
-  # features.nix sso.issuer).
-  issuer = derived: derived.sso.issuer;
+  # (kubernetes.nix dexConfig) is built from - the same for every client
+  # (its id, ignored): modules/vars/derived/features.nix sso.issuer calls
+  # this, by the selected provider, for a provider whose issuer differs per
+  # client (Kanidm's).
+  issuer = derived: _clientId: "https://${derived.sso.host}";
   # No forward-auth endpoint of its own: apps.<name>.auth (modules/k8s/
   # apps/auth.nix) keeps the generic oauth2-proxy, a client of a public
   # provider, in front of those apps instead.
@@ -47,4 +49,7 @@
     "vpn"
     "certManager"
   ];
+  # No native deployment at all (above): nothing for the generic native
+  # oauth2-proxy to wait on.
+  nativeProvisioningUnit = _: null;
 }

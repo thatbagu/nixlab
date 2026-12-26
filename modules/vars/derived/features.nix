@@ -31,7 +31,7 @@ in
     ssoProvider = str "The lab's identity provider (core/sso/): sso.provider, \"dex\" today.";
     sso = {
       host = str "Dex's host.";
-      issuer = str "The OIDC issuer.";
+      issuer = function types.str "The OIDC issuer for a client, by its id: Dex and Authelia give the same URL for every client; a provider whose issuer is per-client (Kanidm's) doesn't.";
       clients = value (types.listOf types.raw) "Extra OIDC clients for your apps: [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]. A client that isn't public gets a generated secret.";
       identityOf = function (types.functionTo types.str) "The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser, default their name): what the VPN's Caddy vouches for to Dex.";
       reservedUsers = strs "Local admin accounts apps make (Nextcloud's, Forgejo's): no VPN user's identity.";
@@ -39,6 +39,7 @@ in
       secretName = function types.str "The client's Secret.";
       secretKey = function types.str "Its key in wireguard-secrets (labs from before: new clients get dex-client-<id>).";
       secretEnv = function types.str "Dex's environment variable for it.";
+      requireMfa = bool "sso.requireMfa, passed through: Kanidm only, whether it requires a second factor to sign in.";
     };
     # Built-in optional apps. The core platform works without them.
     features = {
@@ -53,7 +54,11 @@ in
     ssoProvider = config.sso.provider;
     sso = {
       host = "auth.${config.domain}";
-      issuer = "https://auth.${config.domain}";
+      # The selected provider's own shape (core/sso/'s contract.nix issuer):
+      # Dex's and Authelia's ignore the client id (the same URL for every
+      # one); Kanidm's doesn't (one issuer per client).
+      issuer =
+        clientId: nixlab.interfaces.modules.core-sso.providers.${config.sso.provider}.issuer d clientId;
       clients = withoutNulls config.sso.clients;
       # (u as the modules have it: a setting left unset is absent.)
       identityOf =
@@ -70,6 +75,7 @@ in
       secretName = id: "sso-${id}";
       secretKey = id: "sso-${id}-client-secret";
       secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
+      inherit (config.sso) requireMfa;
     };
     features = lib.mapAttrs (_: on: on && d.kube) {
       signalProxy = appOn "signal-proxy" && d.cloudflare;

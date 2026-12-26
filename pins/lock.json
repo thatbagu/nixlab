@@ -117,6 +117,7 @@
       "home-assistant": "sha256-FGs2a4wJUCdCAlxLyk4Cno5KGyd9uDfVmiO5OUDr4OA=",
       "immich": "sha256-pdSkOJnmP/x+lyRgNPf2PN/cQQqoA8VxPVRSkGAcTYk=",
       "jellyfin": "sha256-f1PPCD27MRnsjFrL2AScUDMidhfkYVQPcFkawQkSQwY=",
+      "kanidm": "sha256-dd7FbGp6zlf/8e9pqvzFMg/lQ8/9hwKDCIliE3enuCQ=",
       "kubernetes": "sha256-yzVMlLpCtCAd1cHaRjI98vmMwwsSSg4oCnjVs7UIAYw=",
       "longhorn": "sha256-dAlnNcDtaAayPqekJIx7CRdLUc7/gSf1/xcCFj977C4=",
       "metallb": "sha256-mMxUtguyVqBCjw9JQqLNK+ZNBKyR/+qE2/uMdp3sjLs=",
@@ -183,6 +184,10 @@
       "hash": "sha256-u6JW2gHtAxaaT7rgy8l4oYIHg1SUpVKFIwXiYkXYw88=",
       "image": "quay.io/jetstack/cert-manager-webhook:v1.22.0"
     },
+    "sha256:230db50c0567e77b4c2258e1a8e9e98d6e5dacf38e0759003056754074bf0bfa": {
+      "hash": "sha256-7CTnN1DnCtzK92CP/ZFn7vtjBuXV6+ObLRPxm8yCHk8=",
+      "image": "docker.io/kanidm/tools:1.12.4"
+    },
     "sha256:292e7aedc43c47c5a8d2625b8ec84287cce455c1d864c8a869d0a10b38d0342d": {
       "hash": "sha256-FzpEBoGp24/aJ1l39PSG1cEB3IAaUyC9iDbwGLRtNiE=",
       "image": "docker.io/longhornio/longhorn-engine:v1.13.1"
@@ -238,6 +243,10 @@
     "sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4": {
       "hash": "sha256-P7ab5AjwNgZzQnCNN0u8Q5t8n6PFYQKqtfHiJrMoxHI=",
       "image": "docker.io/library/haproxy:3.5-alpine"
+    },
+    "sha256:44ef4942e171939b9c665a4a84beb80e2dcdb9a24330d4651cfdfd2e9deecc47": {
+      "hash": "sha256-jZIPIqPf3aQPbTEQXd9nxyNtYYxoOOdQz5pE/UiHuZM=",
+      "image": "docker.io/alpine/k8s:1.36.2"
     },
     "sha256:47ee819f8729d47e80fb1b030e1e28e751b78e77422192bbc929dc87ab01136d": {
       "hash": "sha256-2CARoWmkl9Aiaa9IpCVy2KfJ+M8hRNenWn5bwAEA9D4=",
@@ -378,6 +387,10 @@
     "sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290": {
       "hash": "sha256-uhunkl3fvEpNn6If4vvCxXQnNZfcYqjdWxX7NkD/pIs=",
       "image": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1"
+    },
+    "sha256:d806c9b1ed39ee066b4128afc09d9b5ede5dd815e6b9ee272aef44f21976677f": {
+      "hash": "sha256-CAftw4OtKQ0qaJ/KtxeD29OVrokxPykVY8bx9IWv4O8=",
+      "image": "docker.io/kanidm/server:1.12.4"
     },
     "sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3": {
       "hash": "sha256-h0IbxOZoQ6Wh1LdRkPC5mkBdnjavgldi1cKcCzseJnA=",
@@ -765,6 +778,27 @@
       "frr": "quay.io/frrouting/frr:10.6.2@sha256:89e5e1ec8b17c5dffaf57dbac58a29ebeb3731a84e5bc09dad1662adff2ba7f5",
       "frr-k8s": "quay.io/metallb/frr-k8s:v0.0.27@sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
+      "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
+      "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
+    },
+    "vm-sso-kanidm": {
+      "alpine": "docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+      "caddy": "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+      "cert-manager-acmesolver": "quay.io/jetstack/cert-manager-acmesolver:v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
+      "cert-manager-cainjector": "quay.io/jetstack/cert-manager-cainjector:v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca",
+      "cert-manager-controller": "quay.io/jetstack/cert-manager-controller:v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802",
+      "cert-manager-startupapicheck": "quay.io/jetstack/cert-manager-startupapicheck:v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
+      "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
+      "controller": "quay.io/metallb/controller:v0.16.2@sha256:34a6f107f29c4fc6e9d084a7f3bdb781aae7b5ee2b534195a2775ab68c09c503",
+      "curl-jq": "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7",
+      "frr": "quay.io/frrouting/frr:10.6.2@sha256:89e5e1ec8b17c5dffaf57dbac58a29ebeb3731a84e5bc09dad1662adff2ba7f5",
+      "frr-k8s": "quay.io/metallb/frr-k8s:v0.0.27@sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7",
+      "k8s": "docker.io/alpine/k8s:1.36.2@sha256:44ef4942e171939b9c665a4a84beb80e2dcdb9a24330d4651cfdfd2e9deecc47",
+      "oauth2-proxy": "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048",
+      "server": "docker.io/kanidm/server:1.12.4@sha256:d806c9b1ed39ee066b4128afc09d9b5ede5dd815e6b9ee272aef44f21976677f",
+      "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
+      "tools": "docker.io/kanidm/tools:1.12.4@sha256:230db50c0567e77b4c2258e1a8e9e98d6e5dacf38e0759003056754074bf0bfa",
       "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"

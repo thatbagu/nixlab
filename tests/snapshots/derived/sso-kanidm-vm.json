@@ -1,0 +1,440 @@
+{
+  "adminLogin": {
+    "clientId": "admin-login",
+    "emails": [
+      "alice@auth.yourdomain.example.com"
+    ],
+    "enable": false,
+    "exposure": "lan",
+    "host": "admin-login.yourdomain.example.com",
+    "name": "admin-login",
+    "sharedAdminIdentities": {}
+  },
+  "apiServer": null,
+  "argocd": false,
+  "backups": {
+    "appendOnly": false,
+    "apps": {
+      "enable": false,
+      "retain": {
+        "daily": 7,
+        "monthly": 6,
+        "weekly": 4,
+        "within": "7d"
+      },
+      "schedule": "15 2 * * *",
+      "volumes": []
+    },
+    "appsRepository": {
+      "base": "s3:s3.us-east-1.amazonaws.com/nixlab-backups/volsync",
+      "region": "us-east-1"
+    },
+    "dumpSchedule": "30 1 * * *",
+    "enable": false,
+    "errors": [],
+    "etcd": {
+      "enable": true,
+      "retain": 28,
+      "schedule": "0 */6 * * *"
+    },
+    "etcdSnapshots": null,
+    "immutable": {
+      "days": 0
+    },
+    "isNfs": false,
+    "isS3": true,
+    "keysFile": null,
+    "maintenance": {
+      "schedule": "*-*-* 07:00:00"
+    },
+    "needsMaintenance": false,
+    "needsS3Keys": false,
+    "nfsPath": null,
+    "nfsServer": null,
+    "offsite": {
+      "enable": false,
+      "s3Endpoint": "",
+      "schedule": "0 5 * * *",
+      "target": "s3://nixlab-backups@us-east-1/longhorn"
+    },
+    "offsiteParsed": [
+      "nixlab-backups",
+      "us-east-1",
+      "longhorn"
+    ],
+    "retain": 14,
+    "s3Endpoint": "",
+    "s3EndpointInUse": "",
+    "s3Location": {
+      "bucket": "nixlab-backups",
+      "endpoint": "",
+      "host": "s3.us-east-1.amazonaws.com",
+      "path": "",
+      "region": "us-east-1",
+      "root": "nixlab-backups"
+    },
+    "schedule": "0 2 * * *",
+    "target": "s3://nixlab-backups@us-east-1/"
+  },
+  "cloudflare": false,
+  "core": {
+    "dns": {
+      "address": null,
+      "node": null
+    },
+    "gateway": {
+      "address": null,
+      "node": null
+    },
+    "monitoring": {
+      "address": null,
+      "node": null
+    },
+    "vpn": {
+      "address": null,
+      "node": null
+    }
+  },
+  "ddns": {
+    "enable": false,
+    "merge": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "publicIp": null,
+    "recordFor": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "records": []
+  },
+  "defaultReplicas": 1,
+  "dnsProvider": "pihole",
+  "dnssec": true,
+  "domain": "yourdomain.example.com",
+  "edge": {
+    "domains": [
+      "yourdomain.example.com"
+    ],
+    "enable": false,
+    "tcp": {}
+  },
+  "errors": [],
+  "exposure": {
+    "annotation": "nixlab.dev/exposure",
+    "certName": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "default": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "errors": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "levels": [
+      "public",
+      "lan",
+      "vpn",
+      "none"
+    ],
+    "of": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "routed": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "vpnGroupErrors": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "vpnSources": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    }
+  },
+  "features": {
+    "signalProxy": false,
+    "sso": true,
+    "statusPage": false,
+    "telegramProxy": false
+  },
+  "flux": false,
+  "gateway": {
+    "lanName": "nixlab-lan",
+    "listener": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "name": "nixlab",
+    "namespace": "gateway-system",
+    "passthroughListener": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "podCidr": "10.42.0.0/16",
+    "serviceLb": false
+  },
+  "gatewayImplementation": "traefik",
+  "gitRepository": "https://github.com/youruser/nixlab.git",
+  "gitopsEngine": "argocd",
+  "ipPools": {
+    "dns": "192.168.1.250",
+    "gateway": "192.168.1.193",
+    "lanGateway": null,
+    "metallb": "192.168.1.192/26",
+    "wireguard": "192.168.1.194"
+  },
+  "isNode": {
+    "__functionArgs": {},
+    "__functor": "<function>"
+  },
+  "k3s": {
+    "deadNodeTolerationSeconds": 60,
+    "leaderElection": null,
+    "stableNodePasswords": false
+  },
+  "kube": true,
+  "lan": {
+    "subnet": "192.168.1.0/24"
+  },
+  "layers": {
+    "certManager": true,
+    "dns": false,
+    "gitops": false,
+    "ingress": true,
+    "metallb": true,
+    "storage": false,
+    "vpn": true
+  },
+  "monitoring": {
+    "alertmanager": {
+      "ui": {
+        "enable": true
+      }
+    },
+    "alerts": {
+      "deadMansSwitch": {
+        "enable": false
+      },
+      "discord": {
+        "enable": false
+      },
+      "email": {
+        "enable": false,
+        "from": "nixlab@example.com",
+        "smarthost": "smtp.example.com:587",
+        "to": "you@example.com",
+        "username": "nixlab@example.com"
+      },
+      "ntfy": {
+        "enable": false
+      },
+      "telegram": {
+        "chatId": 0,
+        "enable": false
+      },
+      "webhook": {
+        "enable": false
+      }
+    },
+    "enable": false,
+    "flavor": "light",
+    "prometheus": {
+      "ui": {
+        "enable": true
+      }
+    },
+    "retention": "15d",
+    "storage": "20Gi"
+  },
+  "namespaces": {
+    "adguard": "adguard-system",
+    "authelia": "authelia",
+    "dns": "dns-system",
+    "gateway": "gateway-system",
+    "kanidm": "kanidm",
+    "longhorn": "longhorn-system",
+    "metallb": "metallb-system",
+    "monitoring": "monitoring",
+    "pihole": "pihole-system",
+    "signalProxy": "signal-proxy",
+    "statusPage": "status",
+    "technitium": "technitium-system",
+    "telegramProxy": "telegram-proxy",
+    "wireguard": "wireguard-system"
+  },
+  "nativeVpn": false,
+  "networkPolicies": true,
+  "networkStack": "flannel",
+  "renderedBranch": "k8s-rendered",
+  "single": false,
+  "singleNode": null,
+  "sso": {
+    "clients": [
+      {
+        "id": "vm-test",
+        "public": true,
+        "redirectURIs": [
+          "http://localhost/callback"
+        ]
+      },
+      {
+        "id": "vm-secret",
+        "redirectURIs": [
+          "http://localhost/callback"
+        ]
+      },
+      {
+        "id": "test-client-id",
+        "public": true,
+        "redirectURIs": [
+          "https://login.yourdomain.example.com/oauth2/callback"
+        ]
+      }
+    ],
+    "host": "auth.yourdomain.example.com",
+    "identityOf": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "issuer": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "requireMfa": false,
+    "reservedUsers": [
+      "admin",
+      "nixlab"
+    ],
+    "secretEnv": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "secretKey": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "secretName": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "valueName": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    }
+  },
+  "ssoProvider": "kanidm",
+  "storageClass": "local-path",
+  "tls": {
+    "defaultIssuer": "homelab-ca",
+    "stagingIssuer": "letsencrypt-staging"
+  },
+  "upstreamDns": "192.168.1.1",
+  "versions": {
+    "pihole": "2026.12.0"
+  },
+  "vpn": {
+    "address": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "addressesOf": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
+    "dns": "192.168.1.1",
+    "errors": [],
+    "groupNames": [
+      "admin",
+      "family",
+      "friends",
+      "guests"
+    ],
+    "groups": {
+      "admin": {
+        "allowedNetworks": [
+          "0.0.0.0/0"
+        ]
+      },
+      "family": {
+        "allowedNetworks": [
+          "192.168.1.0/24"
+        ]
+      },
+      "friends": {
+        "allowedNetworks": []
+      },
+      "guests": {
+        "allowedNetworks": []
+      }
+    },
+    "network": "10.0.100.0",
+    "serverIp": "10.0.100.1",
+    "subnet": "10.0.100.0/24"
+  },
+  "webUis": {
+    "alertmanager": {
+      "enable": false,
+      "exposure": "none",
+      "host": "alertmanager.yourdomain.example.com",
+      "login": false,
+      "setting": "monitoring.alertmanager.ui",
+      "vpnGroups": null
+    },
+    "argocd": {
+      "enable": false,
+      "exposure": "none",
+      "host": "argocd.yourdomain.example.com",
+      "login": false,
+      "setting": "gitops.ui",
+      "vpnGroups": null
+    },
+    "ca": {
+      "enable": true,
+      "exposure": "lan",
+      "host": "ca.yourdomain.example.com",
+      "login": false,
+      "setting": "certManager.caPage",
+      "vpnGroups": null
+    },
+    "longhorn": {
+      "enable": false,
+      "exposure": "none",
+      "host": "longhorn.yourdomain.example.com",
+      "login": false,
+      "setting": "storage.longhorn.ui",
+      "vpnGroups": null
+    },
+    "prometheus": {
+      "enable": false,
+      "exposure": "none",
+      "host": "prometheus.yourdomain.example.com",
+      "login": false,
+      "setting": "monitoring.prometheus.ui",
+      "vpnGroups": null
+    }
+  },
+  "wireguardUsers": {
+    "alice": {
+      "allowedIPs": "0.0.0.0/0",
+      "description": "test",
+      "enabled": true,
+      "group": "admin",
+      "ip": "10.0.100.2",
+      "publicKeySecret": "alice_wg_public_key"
+    },
+    "bob": {
+      "allowedIPs": "10.0.100.0/24",
+      "description": "test",
+      "enabled": true,
+      "group": "family",
+      "ip": "10.0.100.3",
+      "publicKeySecret": "bob_wg_public_key"
+    }
+  }
+}

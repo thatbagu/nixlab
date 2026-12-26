@@ -31,6 +31,7 @@ app.
 |---|---|
 | `adguardhome` | <https://hub.docker.com/r/adguard/adguardhome> |
 | `alpine` | <https://hub.docker.com/_/alpine> |
+| `alpine-k8s` | <https://hub.docker.com/r/alpine/k8s> |
 | `argo-cd` | <https://argoproj.github.io/argo-helm/> |
 | `argoproj-argocd` | <https://quay.io/repository/argoproj/argocd> |
 | `authelia` | <https://hub.docker.com/r/authelia/authelia> |
@@ -57,6 +58,8 @@ app.
 | `jetstack-cert-manager-startupapicheck` | <https://quay.io/repository/jetstack/cert-manager-startupapicheck> |
 | `jetstack-cert-manager-webhook` | <https://quay.io/repository/jetstack/cert-manager-webhook> |
 | `jkroepke-kube-webhook-certgen` | <https://github.com/jkroepke/kube-webhook-certgen> |
+| `kanidm-server` | <https://hub.docker.com/r/kanidm/server> |
+| `kanidm-tools` | <https://hub.docker.com/r/kanidm/tools> |
 | `kiwigrid-k8s-sidecar` | <https://quay.io/repository/kiwigrid/k8s-sidecar> |
 | `ksops` | <https://hub.docker.com/r/viaductoss/ksops> |
 | `kube-prometheus-stack` | <https://prometheus-community.github.io/helm-charts/> |

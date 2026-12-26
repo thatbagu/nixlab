@@ -84,5 +84,13 @@ in
       && !net.inDomain "example.org" "badexample.org"
       && !net.inDomain "example.org" "org"
     ) "inDomain: the domain itself or a subdomain, not a name that only ends the same")
+    (is (
+      net.originOf "http://localhost/callback" == "http://localhost"
+      && net.originOf "https://auth.example.org/callback" == "https://auth.example.org"
+      && net.originOf "http://localhost:8080/callback" == "http://localhost:8080"
+      && net.originOf "https://auth.example.org:8443/a/b" == "https://auth.example.org:8443"
+      && net.originOf "http://localhost" == "http://localhost"
+      && net.originOf "https://auth.example.org:8443" == "https://auth.example.org:8443"
+    ) "originOf: scheme and host[:port], with or without a port or a path")
   ];
 }

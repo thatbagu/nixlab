@@ -1,16 +1,16 @@
 # Single Sign-On
 
-With `sso.enable = true`, nixlab runs an OpenID Connect (OIDC) [provider](./glossary.md#provider) at `https://auth.<domain>`. Which one is `sso.provider`: [Dex](https://dexidp.io) (the default) or [Authelia](https://www.authelia.com). It's standard OIDC, so anything that supports "Log in with OpenID Connect" (Grafana, Argo CD, Immich, Paperless, …) can use it, and the catalog's own apps that support it (Nextcloud, Forgejo, Vaultwarden) register with whichever you pick.
+With `sso.enable = true`, nixlab runs an OpenID Connect (OIDC) [provider](./glossary.md#provider) at `https://auth.<domain>`. Which one is `sso.provider`: [Dex](https://dexidp.io) (the default), [Authelia](https://www.authelia.com) or [Kanidm](https://kanidm.com). It's standard OIDC, so anything that supports "Log in with OpenID Connect" (Grafana, Argo CD, Immich, Paperless, …) can use it, and the catalog's own apps that support it (Nextcloud, Forgejo, Vaultwarden) register with whichever you pick.
 
-| | Dex (`sso.provider = "dex"`, default) | Authelia (`sso.provider = "authelia"`) |
-|---|---|---|
-| Signing in | automatic, by your VPN address: no password, no prompt | your own password, plus a second factor you register (TOTP or WebAuthn/passkeys) |
-| Runs | Kubernetes only, in the VPN pod | Kubernetes, or natively (`kubernetes.enable = false`) |
-| `apps.<name>.auth` | the generic oauth2-proxy, with a public provider of your own | Authelia's own forward-auth, no second provider to set up |
-| Catalog apps' SSO ([below](#catalog-apps)) | Kubernetes only | Kubernetes, or natively too |
-| Admin UI | none (its config is files) | none (its config is files too) |
+| | Dex (`sso.provider = "dex"`, default) | Authelia (`sso.provider = "authelia"`) | Kanidm (`sso.provider = "kanidm"`) |
+|---|---|---|---|
+| Signing in | automatic, by your VPN address: no password, no prompt | your own password, plus a second factor you register (TOTP or WebAuthn/passkeys) | your own generated password, plus a required second factor by default (passkey or TOTP; `sso.requireMfa = false` relaxes it) |
+| Runs | Kubernetes only, in the VPN pod | Kubernetes, or natively (`kubernetes.enable = false`) | Kubernetes, or natively |
+| `apps.<name>.auth` | the generic oauth2-proxy, with a public provider of your own | Authelia's own forward-auth, no second provider to set up | the generic oauth2-proxy (Kanidm has no forward-auth of its own) |
+| Catalog apps' SSO ([below](#catalog-apps)) | Kubernetes only | Kubernetes, or natively too | Kubernetes, or natively too |
+| Admin UI | none (its config is files) | none (its config is files too) | none (a self-service WebUI for your own credentials; administration is its CLI) |
 
-**Default: Dex**, for zero-click login over the VPN with nothing to set up. **Pick Authelia** for a password and a second factor of your own, to run without Kubernetes, or to protect `apps.<name>.auth` apps without a public identity provider. Switching is config only: change `sso.provider` and deploy (below).
+**Default: Dex**, for zero-click login over the VPN with nothing to set up. **Pick Authelia** for a password and a second factor of your own, to run without Kubernetes, or to protect `apps.<name>.auth` apps without a public identity provider. **Pick Kanidm** for the same reasons as Authelia, with passkeys as a first-class credential rather than a second factor (below, Limits) - Kanidm never accepts a client secret you (or nixlab) choose, so every OIDC client of its own is public (PKCE). Switching is config only: change `sso.provider` and deploy (below).
 
 ## How you get signed in
 
@@ -78,7 +78,7 @@ apps.forgejo.sso = false;
 
 How it's set up, for adding one: the entry's `meta.sso.redirectPaths` are its callback paths, and its NixOS module gets `app.sso = { issuer; clientId; secretFile; caFile; }` on either runtime. On Kubernetes, `secretFile` is the Secret `sso-<app>`, mounted into the app's pod. Natively, it's the same secret, sops-nix's own copy on the app's node (`/run/secrets/...`, never the Nix store) - the same credential either way, read through a systemd credential (`LoadCredential`). `caFile` is the CA bundle that trusts the provider's certificate (null with a public certificate: Let's Encrypt, or Cloudflare's own), for apps that don't read `SSL_CERT_FILE` (Nextcloud); natively that's the native gateway's own internal CA (`./caddy`'s root certificate), trusted for an app on the gateway's node (every native app's default).
 
-Catalog SSO needs a provider that runs where the app does: on Kubernetes, always; natively, only with a provider that has its own native deployment (`sso.provider = "authelia"`; Dex is Kubernetes only, it never leaves the VPN pod). An app with `runtime = "native"` while the lab runs Kubernetes still gets none (`apps.<name>.sso = true` there is refused: the provider itself only ever deploys on Kubernetes then) - switch it to Kubernetes, or remove the setting.
+Catalog SSO needs a provider that runs where the app does: on Kubernetes, always; natively, only with a provider that has its own native deployment (`sso.provider = "authelia"` or `"kanidm"`; Dex is Kubernetes only, it never leaves the VPN pod). An app with `runtime = "native"` while the lab runs Kubernetes still gets none (`apps.<name>.sso = true` there is refused: the provider itself only ever deploys on Kubernetes then) - switch it to Kubernetes, or remove the setting.
 
 ## The platform's web UIs
 
@@ -150,10 +150,22 @@ Unlike Dex, Authelia runs without Kubernetes too (`kubernetes.enable = false`, n
 
 Its data (sessions, WebAuthn credentials, the OIDC issuer's own key) is SQLite on a volume, backed up like any app's. There's no SMTP wired in yet, so notifications it would otherwise email (password resets, a new second-factor device) go nowhere a browser can reach: a known limit, for now.
 
+## Kanidm
+
+With `sso.provider = "kanidm"`, the same VPN users (`wireguardUsers`) sign in with a generated password (`nixlab secrets sync`, never pushed into Kanidm directly: it recovers its own built-in `idm_admin` account's password offline, but gives every other account's the same way a person would themselves, through a one-time reset link it issues). From its own portal (`https://auth.<domain>`) you add a passkey (WebAuthn) or TOTP: unlike Authelia's, not only a second factor - Kanidm treats a passkey as a complete credential of its own.
+
+**MFA is required by default**: signing in needs a passkey or TOTP registered, on top of the password (Kanidm's own `credential_type_minimum = mfa`, never weakened any other way). `sso.requireMfa = false` drops that to a password alone (`credential_type_minimum = any`) - the test lab turns it off so its fixtures can sign in without registering one; a real lab should leave it on.
+
+Kanidm runs without Kubernetes too (`kubernetes.enable = false`, nixpkgs' `services.kanidm`), on the gateway's node. It refuses plain HTTP on its own listener, unlike Dex's and Authelia's: a certificate of its own (cert-manager's, on Kubernetes; self-generated, natively) sits behind a small Caddy proxy in front of it. It has no forward-auth endpoint of its own, so `apps.<name>.auth` keeps the generic oauth2-proxy (`auth.provider`, `auth.allowedEmails`), the same as with Dex.
+
+Every OIDC client is public (PKCE, no secret), whatever `sso.clients` asks for: Kanidm never accepts an admin-supplied secret, for an account's password or a client's own (only its own, self-service reset link, for a password; `show-basic-secret` only ever reads one it generated itself, for a client - a known limit, below).
+
 ## Limits
 
 - **Dex: only VPN users can sign in,** with no password. That's by design: nixlab's data is VPN-only.
 - **Dex: sessions live in its memory,** so when the VPN pod restarts, apps send you back to Dex once. That's invisible on the VPN, because you're signed in again automatically.
 - **No groups yet:** apps see your user name, not your VPN group.
-- **Dex is Kubernetes only.** It runs in the VPN pod, so there's no Dex without Kubernetes (`kubernetes.enable = false`); pick Authelia for that, including for catalog apps' single sign-on (the SSO column), which now works natively too with Authelia. (A login in front of an app, `auth = true`, has always worked natively, with either provider.)
-- **Natively, with a self-signed (internal) certificate, an app on another node than the gateway's doesn't trust Authelia's certificate yet:** `caFile` assumes the app runs on the gateway's node (every native app's default). Pin the gateway and the app to the same node, or turn on `cloudflare.enable` for a public certificate.
+- **Dex is Kubernetes only.** It runs in the VPN pod, so there's no Dex without Kubernetes (`kubernetes.enable = false`); pick Authelia or Kanidm for that, including for catalog apps' single sign-on (the SSO column), which now works natively too with either. (A login in front of an app, `auth = true`, has always worked natively, with any provider.)
+- **Natively, with a self-signed (internal) certificate, an app on another node than the gateway's doesn't trust Authelia's or Kanidm's certificate yet:** `caFile` assumes the app runs on the gateway's node (every native app's default). Pin the gateway and the app to the same node, or turn on `cloudflare.enable` for a public certificate.
+- **Kanidm never accepts a client secret**, so a catalog app that needs a confidential client (one that isn't `public`) still gets a generated one from nixlab, but Kanidm itself never reads it: that app's own OIDC login works with Dex and Authelia, not yet with Kanidm.
+- **Kanidm shows a one-time consent prompt for every client**, including public ones (it can't be disabled for those): a browser sees it once, after signing in; a script following the authorization code flow has to permit it too (its own token in the response, when it hasn't already).

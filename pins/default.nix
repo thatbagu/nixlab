@@ -91,6 +91,7 @@
       "home-assistant"
       "immich"
       "jellyfin"
+      "kanidm"
       "kubernetes"
       "longhorn"
       "metallb"
@@ -112,6 +113,7 @@
   images = {
     adguardhome = "docker.io/adguard/adguardhome:v1.0.3@sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5";
     alpine = "docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e";
+    alpine-k8s = "docker.io/alpine/k8s:1.36.2@sha256:44ef4942e171939b9c665a4a84beb80e2dcdb9a24330d4651cfdfd2e9deecc47";
     argoproj-argocd = {
       from = "chart:argoproj/argo-cd";
       ref = "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910";
@@ -183,6 +185,8 @@
       from = "chart:prometheus-community/kube-prometheus-stack";
       ref = "ghcr.io/jkroepke/kube-webhook-certgen:1.11.4@sha256:47ee819f8729d47e80fb1b030e1e28e751b78e77422192bbc929dc87ab01136d";
     };
+    kanidm-server = "docker.io/kanidm/server:1.12.4@sha256:d806c9b1ed39ee066b4128afc09d9b5ede5dd815e6b9ee272aef44f21976677f";
+    kanidm-tools = "docker.io/kanidm/tools:1.12.4@sha256:230db50c0567e77b4c2258e1a8e9e98d6e5dacf38e0759003056754074bf0bfa";
     kiwigrid-k8s-sidecar = {
       from = "chart:prometheus-community/kube-prometheus-stack";
       ref = "quay.io/kiwigrid/k8s-sidecar:2.19.0@sha256:5d45a588f541d2bd6c1009c790f3e8c26d50c50a97c34ac4aac22cb66cce8d73";

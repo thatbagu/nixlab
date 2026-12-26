@@ -91,6 +91,41 @@ in
     (is (
       coreSso.providers.authelia.requires { } == [ ]
     ) "Authelia: sso.enable needs neither (its users are data, its own TLS)")
+    (is
+      (
+        let
+          caps = coreSso.providers.kanidm.capabilities;
+        in
+        caps.native && caps.mfa && caps.passkeys && !caps.adminUi
+      )
+      "Kanidm: native (like Authelia's), MFA, passkeys, no admin UI of its own (its README: a self-service WebUI, administration is its CLI/API)"
+    )
+    (is (
+      coreSso.providers.kanidm.usersSource == "vpn" && coreSso.providers.kanidm.standalone
+    ) "Kanidm: the VPN's own users, standalone")
+    (is (coreSso.providers.kanidm.forwardAuth null null == null)
+      "Kanidm has no forward-auth endpoint of its own (like Dex's): apps.<name>.auth keeps the generic oauth2-proxy"
+    )
+    (is (coreSso.providers.kanidm.nativeModule != null) "Kanidm has its own native deployment")
+    (is (
+      coreSso.providers.kanidm.requires { } == [ ]
+    ) "Kanidm: sso.enable needs neither (its users are data, its own TLS)")
+    (is
+      (
+        coreSso.providers.kanidm.issuer { sso.host = "auth.yourdomain.example.com"; } "myclient"
+        == "https://auth.yourdomain.example.com/oauth2/openid/myclient"
+      )
+      "Kanidm's own issuer is per client (kanidm.github.io/kanidm's docs), unlike Dex's and Authelia's single one"
+    )
+    (is (
+      let
+        d = {
+          sso.host = "auth.yourdomain.example.com";
+        };
+      in
+      coreSso.providers.dex.issuer d "a" == coreSso.providers.dex.issuer d "b"
+      && coreSso.providers.authelia.issuer d "a" == coreSso.providers.authelia.issuer d "b"
+    ) "Dex's and Authelia's issuer is the same for every client (the client id is ignored)")
   ];
 
   # Single sign-on.

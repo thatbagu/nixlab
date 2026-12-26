@@ -54,6 +54,49 @@ let
     };
   };
 
+  # Kanidm instead of Dex: its own login (a generated password, no second
+  # factor required), and the generic oauth2-proxy in front of apps (its
+  # own forward-auth is null, like Dex's: apps.<name>.auth needs a public
+  # provider of its own, here shaped like Kanidm's issuer, denial only -
+  # the same scope tests/vm/auth.nix's GitHub already covers).
+  ssoKanidmVmOverrides = allLayersOff // {
+    vpn.enable = true;
+    certManager.enable = true;
+    metallb.enable = true;
+    ingress.enable = true;
+    sso = {
+      enable = true;
+      provider = "kanidm";
+      # Kanidm requires MFA by default (sso.requireMfa, default true):
+      # this lab's identities only ever get a generated password
+      # (kanidm-set-passwords, kubernetes.nix), never a passkey/TOTP of
+      # their own, so the default would reject committing it
+      # (CU0004SessionInconsistent, "MfaRequired"). Relaxed here only,
+      # never by touching Kanidm's own credential_type_minimum any other
+      # way; a real lab leaves it on (docs/sso.md).
+      requireMfa = false;
+      # The generic oauth2-proxy (apps/auth.nix) is its own client too,
+      # its id the oauth2-proxy Secret's existing client-id (tests/vm/
+      # secrets/k8s/auth/oauth2-proxy.yaml, "test-client-id": shared with
+      # tests/vm/auth.nix's GitHub client id, an opaque test value
+      # either way): Kanidm never accepts an admin-supplied secret, so
+      # public (PKCE) like every other client here, with the login's own
+      # redirect URI.
+      clients = ssoVmOverrides.sso.clients ++ [
+        {
+          id = "test-client-id";
+          public = true;
+          redirectURIs = [ "https://login.yourdomain.example.com/oauth2/callback" ];
+        }
+      ];
+    };
+    auth = {
+      provider = "oidc";
+      oidcIssuer = "https://auth.yourdomain.example.com/oauth2/openid/test-client-id";
+      allowedEmails = [ "alice@example.com" ];
+    };
+  };
+
   # The gateway VM test's setup: MetalLB, the gateway, cert-manager
   # (internal CA), the edge proxy and one web app. (The test network is
   # 192.168.1.0/24, so MetalLB's pool and gateway.address work as on a
@@ -168,6 +211,13 @@ let
       overrides = ssoAutheliaVmOverrides;
       extraAppModules = [ authApps ];
     };
+    # Kanidm instead of Dex: the same forward-auth test (an app behind the
+    # login) as Authelia's lab, but through the generic oauth2-proxy
+    # (Kanidm's forwardAuth is null, like Dex's).
+    sso-kanidm-vm = {
+      overrides = ssoKanidmVmOverrides;
+      extraAppModules = [ authApps ];
+    };
     # The gateway VM test's setup.
     gateway-vm = {
       overrides = gatewayVmOverrides;
@@ -267,6 +317,7 @@ in
   inherit
     ssoVmOverrides
     ssoAutheliaVmOverrides
+    ssoKanidmVmOverrides
     gatewayVmOverrides
     exposureApps
     statusPageVm

@@ -551,9 +551,9 @@ in
             description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone), \"vpn\" (only VPN users) or \"none\" (no route).";
           };
         };
-    # sso.enable, sso.provider and sso.clients: single sign-on's own
-    # settings, declared in modules/core/sso/options.nix (imported above),
-    # not here.
+    # sso.enable, sso.provider, sso.clients and sso.requireMfa: single
+    # sign-on's own settings, declared in modules/core/sso/options.nix
+    # (imported above), not here.
     edge =
       section
         "The edge proxy: HAProxy in front of the gateway, sharing port 443 by TLS server name and forwarding TCP ports."

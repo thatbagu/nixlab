@@ -37,7 +37,10 @@ let
 in
 {
   dexConfig = builtins.toJSON {
-    inherit (vars.sso) issuer;
+    # Its own issuer, the same for every client (contract.nix's issuer,
+    # ignoring the client id): never vars.sso.issuer, which takes one (a
+    # provider whose issuer is per-client, Kanidm's, has none to give here).
+    issuer = "https://${vars.sso.host}";
     storage.type = "memory"; # sessions are cheap to redo: login is automatic on the VPN
     web.http = "127.0.0.1:5556";
     enablePasswordDB = false;

@@ -28,7 +28,12 @@ in
           # core/sso/'s providers.
           type = types.enum (lib.attrNames nixlab.core.sso.providers);
           default = "dex";
-          description = "Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
+          description = "Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only), Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native) or Kanidm (the same, with passkeys as a credential of their own, every OIDC client public). Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
+        };
+        requireMfa = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Kanidm only (sso.provider = \"kanidm\"): require a second factor (passkey or TOTP), not a password alone, to sign in (its own credential_type_minimum = \"mfa\"). false relaxes it to a password alone (\"any\") - the test lab's own relaxation; leave it on for a real lab.";
         };
         clients = mkOption {
           type = types.listOf (types.attrsOf types.anything);

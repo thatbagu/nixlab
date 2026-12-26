@@ -16,9 +16,42 @@
 
 let
   provider = nixlab.core.sso.providers.${vars.ssoProvider};
+  on = vars.kube && vars.features.sso && provider.standalone;
+  # Apps' server-side calls (discovery, exchanging a code) reach auth.
+  # <domain> from inside the cluster too, never the browser's address:
+  # providers/dex/kubernetes.nix's own rewrite (to its VPN pod's own
+  # Service, never a route through the gateway: Dex is VPN-only) covers
+  # Dex, never read here (standalone = false, picked up by modules/k8s/
+  # platform/vpn/ instead). A standalone provider's own Service (its
+  # contract's own `service`, Kanidm's, Authelia's) answers plain HTTP
+  # on its own port, not 443 (nixlab.webApp's own Service), so this
+  # rewrites to the gateway's own Service instead: the same route (its
+  # HTTPRoute, its certificate) a browser's own request already takes,
+  # just from inside the cluster - only with Traefik (apps.<name>.auth's
+  # own hard requirement too, modules/k8s/apps/auth.nix), until there's
+  # a Cilium equivalent to read this from generically.
+  viaGateway = on && vars.layers.ingress && vars.gatewayImplementation == "traefik";
 in
 {
-  imports = lib.optional (
-    vars.kube && vars.features.sso && provider.standalone
-  ) provider.kubernetesModule;
+  imports = lib.optional on provider.kubernetesModule;
+
+  config.applications.sso-coredns = lib.mkIf viaGateway {
+    namespace = "kube-system";
+    yamls = [
+      (builtins.toJSON {
+        apiVersion = "v1";
+        kind = "ConfigMap";
+        metadata = {
+          name = "coredns-custom";
+          namespace = "kube-system";
+        };
+        data."nixlab-sso.override" = "rewrite name exact ${vars.sso.host} ${
+          nixlab.net.serviceHost {
+            name = "traefik";
+            namespace = vars.namespaces.gateway;
+          }
+        } answer auto";
+      })
+    ];
+  };
 }

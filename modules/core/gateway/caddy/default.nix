@@ -120,6 +120,14 @@ let
   providerForwardAuth =
     if derived.features.sso then provider.forwardAuth derived nixlab.net else null;
   usingProvider = providerForwardAuth != null;
+  # Without a forward-auth endpoint of its own (usingProvider above:
+  # false), the generic oauth2-proxy below may still be a client of the
+  # selected provider itself (sso.clients, auth.oidcIssuer pointed at it:
+  # Kanidm's own case, its per-client issuer), not only a public identity
+  # provider of your own - core/sso/'s contract.nix nativeProvisioningUnit,
+  # null unless a provider's own OIDC discovery can race its provisioning.
+  nativeProvisioningUnit =
+    if derived.features.sso then provider.nativeProvisioningUnit derived else null;
   # Caddy's forward_auth wants an upstream (host:port) and the path
   # separately: split the contract's own URL once.
   forwardAuthOf =
@@ -185,6 +193,22 @@ let
         ${body}
       '';
   inherit (userVars) auth;
+  # provider = "oidc" with an https issuer: your own identity provider,
+  # which may be one of nixlab's own standalone ones (core/sso/'s
+  # Kanidm, reached at its own https site above, Caddy's internal CA
+  # without Let's Encrypt) rather than a public one with its own
+  # publicly-trusted certificate - never a plain http one (the VM
+  # tests' own stand-in, Dex, has none to trust). Trusting that CA too
+  # (never instead of the system's own) covers it, generically - the
+  # same k8s/apps/auth.nix adds for the same reason.
+  internalCa = !letsencrypt && auth.provider == "oidc" && lib.hasPrefix "https://" auth.oidcIssuer;
+  caddyRootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
+  # Caddy's own directory for it (above) is locked down (its own PKI,
+  # private key alongside): oauth2-proxy can't read it there, whatever
+  # group it's given, so a copy of the certificate alone, world-
+  # readable, in a directory of this service's own - refreshed every
+  # boot, once Caddy has made its own (its first start, not before).
+  oauth2ProxyCaFile = "/run/oauth2-proxy-ca/ca.crt";
   oauth2ProxyKey =
     key:
     lib.mkIf (login != null && !usingProvider && secretsDir != null) {
@@ -286,6 +310,16 @@ in
       extraConfig = {
         whitelist-domain = ".${userVars.domain}";
         skip-provider-button = true;
+      }
+      // lib.optionalAttrs (auth.provider == "oidc") {
+        # Kanidm (and any provider of your own) requires PKCE for every
+        # client (docs/sso.md): harmless, and still correct, with a
+        # provider that doesn't.
+        code-challenge-method = "S256";
+      }
+      // lib.optionalAttrs internalCa {
+        provider-ca-file = oauth2ProxyCaFile;
+        use-system-trust-store = true;
       };
     };
     # (An OIDC provider it can't reach yet at boot: tried again, not given
@@ -293,6 +327,44 @@ in
     systemd.services.oauth2-proxy.serviceConfig.RestartSec = lib.mkIf (
       login != null && !usingProvider
     ) "5s";
+    # A provider whose own OIDC discovery depends on this client already
+    # existing there (nativeProvisioningUnit, above: Kanidm's per-client
+    # issuer) must have provisioned it before oauth2-proxy's first
+    # discovery call, not just eventually (RestartSec's five quick
+    # restarts, above, are gone in under a minute: discovery that fails
+    # once is fatal to oauth2-proxy itself, not retried internally) - this
+    # waits instead of racing it.
+    systemd.services.oauth2-proxy.after = lib.mkIf (
+      login != null && !usingProvider && nativeProvisioningUnit != null
+    ) [ nativeProvisioningUnit ];
+    systemd.services.oauth2-proxy.wants = lib.mkIf (
+      login != null && !usingProvider && nativeProvisioningUnit != null
+    ) [ nativeProvisioningUnit ];
+    # internalCa's own copy of Caddy's certificate (above): its own
+    # directory (/var/lib/caddy's is locked down, its own PKI's private
+    # key alongside) is never reachable otherwise, whichever group
+    # oauth2-proxy is given - a copy, world-readable, is simpler than
+    # loosening that. Caddy makes its own CA on its own first start
+    # (services.caddy, above): after it, not before, and oauth2-proxy
+    # waits on this rather than racing it (RestartSec, above, covers the
+    # issuer itself being slow, not this).
+    systemd.services.oauth2-proxy-ca = lib.mkIf (login != null && !usingProvider && internalCa) {
+      description = "A world-readable copy of Caddy's own internal CA, for oauth2-proxy";
+      after = [ "caddy.service" ];
+      requires = [ "caddy.service" ];
+      before = [ "oauth2-proxy.service" ];
+      requiredBy = [ "oauth2-proxy.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        RuntimeDirectory = "oauth2-proxy-ca";
+      };
+      script = ''
+        set -eu
+        for _ in $(seq 1 120); do [ -s ${caddyRootCa} ] && break; sleep 1; done
+        install -D -m 0644 ${caddyRootCa} ${oauth2ProxyCaFile}
+      '';
+    };
     # Its Secret, the file the cluster would get (`nixlab secrets`).
     sops.secrets.nixlab-oauth2-proxy-client-id = oauth2ProxyKey "client-id";
     sops.secrets.nixlab-oauth2-proxy-client-secret = oauth2ProxyKey "client-secret";

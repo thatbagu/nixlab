@@ -112,6 +112,7 @@ in
   # (tests/vm/sso.nix).
   vm-sso = callTest ./sso.nix { };
   vm-sso-authelia = callTest ./sso-authelia.nix { };
+  vm-sso-kanidm = callTest ./sso-kanidm.nix { };
   # NixOS VM test: three masters, no mDNS, losing one (tests/vm/ha.nix).
   vm-ha = callTest ./ha.nix { };
   # A master and a worker: cross-node pod traffic, Services, DNS, kubelet.
@@ -145,6 +146,7 @@ in
   vm-no-kubernetes = callTest ./no-kubernetes.nix { };
   vm-native-auth = callTest ./native-auth.nix { };
   vm-sso-authelia-native = callTest ./sso-authelia-native.nix { };
+  vm-sso-kanidm-native = callTest ./sso-kanidm-native.nix { };
   vm-devices = callTest ./devices.nix { };
   vm-compose-native = callTest ./compose-native.nix { };
   # The app catalog, in groups (tests/vm/catalog.nix).
