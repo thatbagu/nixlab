@@ -12,6 +12,6 @@ body: |-
   container image). Labs extending the preset will see their own image
   digests as pull requests now, labelled `image-digest`, instead of
   merged automatically:
-  - To let your own image digests merge by themselves again, add to
+    - To let your own image digests merge by themselves again, add to
     your `renovate.json5`'s `packageRules`:
     `{ matchDatasources: ["docker"], matchUpdateTypes: ["digest", "pinDigest"], automerge: true }`.
