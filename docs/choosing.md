@@ -11,7 +11,7 @@ Three questions decide what your [lab](./glossary.md#lab) looks like. `nixlab st
 | App data | on the machine's disk: back it up | three copies on different machines, plus backups |
 | Setting | `profile = "single"` | the default |
 
-For a cluster, use **one master, or three** (three keep the cluster running when one is down). Workers can be added any time with `nixlab add-node`. Going from one machine to a cluster later means reinstalling, with your apps' data restored from backups.
+For a cluster, use **one master, or three** (three keep the cluster running when one is down). Workers can be added any time with `nixlab add-node`. One machine can grow into a cluster later without reinstalling it: `nixlab grow` adds the second machine, your first becomes the cluster's first master in place, and each app moves onto Kubernetes with its data ([From one machine to a cluster](./adding-nodes.md#from-one-machine-to-a-cluster)).
 
 ## 2. With Kubernetes, or without?
 

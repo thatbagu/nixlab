@@ -139,6 +139,10 @@ in
   # Moving a native app between two native nodes, no Kubernetes
   # (tests/vm/native-move.nix).
   vm-native-move = callTest ./native-move.nix { };
+  # One machine (profile = "single", no Kubernetes) grown into a cluster
+  # without reinstalling it: it becomes the first master, a second machine
+  # joins, and its app moves onto Kubernetes with its data (tests/vm/grow.nix).
+  vm-grow = callTest ./grow.nix { };
   vm-auth = callTest ./auth.nix { };
   vm-tunnel = callTest ./tunnel.nix { };
   vm-native-vpn = callTest ./native-vpn.nix { };

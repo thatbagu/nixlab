@@ -410,6 +410,11 @@ in
             )
           ];
         };
+      # Kubernetes off: the catalog's whoami natively (its default there).
+      noKube = labWith {
+        overrides = lib.recursiveUpdate s3 { kubernetes.enable = false; };
+        apps.whoami.enable = true;
+      };
       ownKube = own { node = "tmaster"; };
       ownNative = own {
         runtime = "native";
@@ -491,6 +496,9 @@ in
         && find "Job" (objectsOf ownNative "mine") != null
       ) "and natively")
       (is ((handovers (own { })) == { }) "without a node, its native side is unknown: not handed over")
+      (is ((handovers noKube) ? whoami && (master noKube).systemd.services ? nixlab-handover-whoami)
+        "without Kubernetes, a catalog app that could run there still has its takeover natively: it says where its data lives, so growing into a cluster carries it (tests/vm/grow.nix)"
+      )
       (is (lib.hasInfix "/tank/apps/mine/data|mine-mine-data" (unitScript ownNas.nixosConfigurations.tmaster.config "nixlab-handover-retire-mine")) "data on the NAS, the app on Kubernetes: the NAS node hands it over, from its pool")
     ];
 

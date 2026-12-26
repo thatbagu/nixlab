@@ -1,0 +1,20 @@
+kind: New
+body: |-
+  **Grow one machine into a cluster, without reinstalling it:**
+  `nixlab grow <name> root@<IP>` (with `--dry-run` for the plan). Your
+  machine becomes the cluster's first master in place, keeping its disk
+  and its data, the new machine joins it, and each app that moves onto
+  Kubernetes takes its data along through its per-app backups. VM-tested
+  (`vm-grow`): an app's data written on one machine without Kubernetes,
+  then that machine a master with a second one joined, and the app on
+  Kubernetes with the same data. Also:
+    - it sets `profile = "cluster"` and `kubernetes.enable = true` in
+      `vars.nix`, commits and pushes that, then adds the new machine with
+      `nixlab add-node`; at its next upgrade k3s founds the cluster with
+      etcd, and MetalLB and Longhorn come on by the cluster's defaults;
+    - it refuses, changing nothing, when an app would move without
+      per-app backups to S3 (naming it), can't carry its data, or a
+      service (the gateway, DNS, the VPN) has no address of its own yet;
+    - without Kubernetes, a catalog app that could run on it now says
+      where its data lives (its handover marker), as it already did with
+      Kubernetes on: what lets its data come along when the lab grows.
