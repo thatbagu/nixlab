@@ -47,9 +47,14 @@ let
   pinned = lib.head imp.images;
   container = pinned.paths.${volume};
 
+  # One machine, no others on its vlan (tests/vm/minimal.nix's own
+  # convention): no fixed node address, so k3s finds its own real
+  # interface instead of one nothing here actually has (catalog-
+  # vaultwarden.nix's "192.168.1.2" is its second machine, its S3 target
+  # booting first as "192.168.1.1" - not a address this one-node test
+  # could reuse).
   lab = mkVmLab {
     overrides = allLayersOff // {
-      nodes.tmaster.address = "192.168.1.2";
       apps.${name} = {
         enable = true;
         exposure = "lan";
