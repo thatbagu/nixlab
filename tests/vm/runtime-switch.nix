@@ -2,7 +2,7 @@
 # catalog app with both sides (tests/catalog/whoami.nix, through
 # extraCatalog: its image on Kubernetes with /data, its NixOS module natively
 # with /var/lib/whoami, a DynamicUser) on a one-node lab with per-app backups
-# to S3 (MinIO on a second machine, as in app-backups.nix). Each switch is
+# to S3 (an S3 target on a second machine, as in app-backups.nix). Each switch is
 # what deploying the edited vars.nix does: the node switches to its new
 # system, whose k3s manifests are the new render (no GitOps). Checks that:
 # - on Kubernetes, a file is written into the app's volume

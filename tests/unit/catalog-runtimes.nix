@@ -694,7 +694,7 @@ in
           && sys.environment.etc.machine-id.text != ""
           && !sys.systemd.oomd.enable
           && !sys.networking.resolvconf.enable
-          && lib.hasInfix "ForwardToConsole=yes" sys.services.journald.extraConfig
+          && sys.services.journald.settings.Journal.ForwardToConsole == "yes"
           && sys.services.nextcloud.enable
         )
         "the image's system: a container, PrivateUsers off for every unit, a machine id, the pod's DNS, the journal on the console, and the app"

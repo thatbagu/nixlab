@@ -200,7 +200,8 @@ in
               name = "a";
               image = "docker.io/longhornio/longhorn-manager:v9.9.9";
             }
-          ]) ? imagePullPolicy
+          ])
+            ? imagePullPolicy
         )
       ) "runs by tag (byDigest = false): no digest to pin, so no policy forced either")
     ];
