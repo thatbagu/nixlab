@@ -64,7 +64,7 @@ nixlab recognizes these images' own layout:
 
 Its database is a server (postgres), not a plain file: loaded the same way its own runtime switch would (its existing load path).
 
-Once the data is in place: `occ maintenance:mode --off && occ maintenance:data-fingerprint && occ files:scan --all && occ maintenance:repair`.
+Once the data is in place: `setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=/var/lib/nextcloud nextcloud-occ maintenance:mode --off && setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=/var/lib/nextcloud nextcloud-occ maintenance:data-fingerprint && setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=/var/lib/nextcloud nextcloud-occ files:scan --all && setpriv --reuid=nextcloud --regid=nextcloud --init-groups env USER=nextcloud HOME=/var/lib/nextcloud nextcloud-occ maintenance:repair`.
 
 ## More
 
