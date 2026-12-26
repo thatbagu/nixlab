@@ -15,76 +15,50 @@
   <a href="https://nixlab.sh/docs/getting-started.html">Getting Started</a> •
   <a href="https://nixlab.sh/apps.html">App Catalog</a> •
   <a href="https://nixlab.sh/docs/">Documentation</a> •
-  <a href="#why-nixlab">Why nixlab</a> •
-  <a href="#quick-start">Quick Start</a>
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#how-it-compares">How It Compares</a>
 </p>
 
-nixlab is a self-hosting platform built on NixOS and k3s. Describe your machines and apps in one file, and it gives you a cluster, or a single machine, with HTTPS for every app, DNS, a VPN, storage, backups, monitoring and a NAS. Your repo holds only that configuration. nixlab is a dependency you upgrade by changing its version. It runs a homelab, a small office or a single Raspberry Pi the same way.
+**Start with one box, no Kubernetes needed. Grow into a cluster later: your apps and their data come along.**
 
-## How It Works
-
-Describe your machines and services in `vars.nix`:
+Your machines and apps live in one file. nixlab installs them, gives every app HTTPS, DNS and backups, and keeps it all updated: a VPN, storage, monitoring and a NAS come with it. Your repo holds only that configuration; nixlab, built on NixOS, is a dependency you upgrade by changing its version.
 
 ```nix
+# vars.nix: your whole homelab
 {
   domain = "home.example.com";
 
-  nodes = {
-    mymaster = {
-      hostname = "mymaster";
-      master = true;
-      disk = "/dev/nvme0n1";
-      tags = [
-        "homelab"
-        "master"
-      ];
-    };
-    myworker = {
-      hostname = "myworker";
-      master = false;
-      disk = "/dev/sda";
-      tags = [
-        "homelab"
-        "worker"
-      ];
-    };
+  apps.jellyfin.enable = true;
+  # stream your library
+  apps.vaultwarden.enable = true;
+  # your passwords, off the cloud
+  apps.immich.enable = true;
+  # your photos, off the cloud
+
+  profile = "single";
+  kubernetes.enable = false;
+  # apps run directly on the box
+  nodes.box = {
+    hostname = "box";
+    master = true;
+    address = "192.168.1.20";
+    disk = "/dev/nvme0n1";
   };
-
-  backups.enable = true;
-  monitoring.enable = true;
 }
 ```
 
-Install each node over SSH, from any machine:
+Outgrew one box? Move to `profile = "cluster"`, add a node, and turn on `kubernetes.enable = true;`: every app moves onto Kubernetes with its data, once [per-app backups to S3](https://nixlab.sh/docs/backups.html#per-app-backups) are on (`backups.apps.enable`). [How switching works](https://nixlab.sh/docs/catalog-entries.html#switching-an-app-between-kubernetes-and-native).
 
-```sh
-nixlab install mymaster root@192.168.1.20
-```
+## Two ways to run, one app file
 
-Turn on apps from the catalog, or add your own, one file each in `apps/`:
+Every app is one file, and the same file runs either way: no rewrite when you grow, and switching carries the app's data along.
 
-```nix
-# vars.nix
-apps = {
-  jellyfin.enable = true;
-  vaultwarden.enable = true;
-};
-```
+<!-- DEMO GIF: an app switching runtime with its data (native -> Kubernetes) goes here, once the recording exists. Don't link it before the file is in the repo. -->
 
-```nix
-# apps/uptime-kuma.nix
-{ nixlab, ... }:
+- **One box, no Kubernetes.** A mini PC, an old laptop or a Raspberry Pi 4/5. Apps run directly, as NixOS services or Podman containers behind Caddy: like one `docker compose` host, with fewer moving parts. [Without Kubernetes](https://nixlab.sh/docs/without-kubernetes.html)
+- **A cluster, with Kubernetes.** k3s and Argo CD deploy from your repo; Longhorn keeps each app's data on more than one machine. [Choose your setup](https://nixlab.sh/docs/choosing.html)
 
-nixlab.webApp {
-  name = "uptime-kuma";
-  image = "docker.io/louislam/uptime-kuma:1.23.16";
-  port = 3001;
-  host = "status.${nixlab.vars.domain}";
-  storage."/app/data" = "2Gi";
-}
-```
-
-Push to GitHub. CI checks everything and renders the Kubernetes manifests with [nixidy](https://nixidy.dev), [Argo CD](https://argo-cd.readthedocs.io/) deploys them, and every app is at `https://<app>.home.example.com` with a certificate, a DNS name and backups. On one small machine you can skip Kubernetes altogether. The same apps then run directly on it, behind Caddy.
+Catalog apps are one line (`apps.jellyfin.enable = true;`); your own app (an image, a Compose file or a NixOS module) is one file in `apps/` ([Apps in Depth](https://nixlab.sh/docs/app-modules.html)). [Every difference between the two](https://nixlab.sh/docs/choices.html#kubernetes-or-not), checked against the code.
 
 ## Why nixlab
 
@@ -94,11 +68,9 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 <img src=".github/assets/icons/circle-check.svg" width="16" height="16" alt="" align="top"> **Mistakes stop before your machines.** `vars.nix` is typed, so a typo is an error naming the setting. CI builds every node and renders every manifest before anything deploys.
 
-<img src=".github/assets/icons/layout-grid.svg" width="16" height="16" alt="" align="top"> **One app file, two places to run.** The same file runs an app on Kubernetes, or natively on a machine (Podman or its NixOS module), switched with one setting. Popular apps are one line: `apps.jellyfin.enable = true;`.
-
 <img src=".github/assets/icons/circle-arrow-up.svg" width="16" height="16" alt="" align="top"> **Updates you don't babysit.** Each update is tested alone. The safe ones merge themselves. Machines then upgrade one at a time, and the previous system stays in the boot menu.
 
-<img src=".github/assets/icons/package.svg" width="16" height="16" alt="" align="top"> **From one Raspberry Pi to a cluster that survives a dead master.** The same configuration either way. On one small machine you can skip Kubernetes altogether.
+<img src=".github/assets/icons/package.svg" width="16" height="16" alt="" align="top"> **Restore one app, not the whole box.** With per-app backups on, each app is backed up on its own, encrypted, to your S3. `nixlab restore jellyfin` rolls back just that app, and every night each backup repository is checked. [Backups & Restore](https://nixlab.sh/docs/backups.html#per-app-backups)
 
 ### Tested like infrastructure
 
@@ -125,6 +97,14 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 [How it works under the hood →](https://nixlab.sh/docs/#design-principles)
 
+## Already self-hosting?
+
+Coming from Docker Compose, Proxmox or Unraid? Move one app at a time, with your old setup running until you switch. A Compose file runs as is, as one app (`nixlab.composeApp`), and `nixlab import data` brings a catalog app's existing data in: from a folder, a Docker volume, an archive or a restic backup.
+
+<!-- EXTERNAL ROUTES: once "put nixlab in front of what you already run" (routes to services outside nixlab) ships, add that sentence here, linking its docs. Not before: it's planned, not built. -->
+
+[Moving to nixlab](https://nixlab.sh/docs/moving-to-nixlab.html): from [Docker Compose](https://nixlab.sh/docs/coming-from-docker-compose.html), [Proxmox](https://nixlab.sh/docs/coming-from-proxmox.html), [Unraid](https://nixlab.sh/docs/coming-from-unraid.html), [your own NixOS flake](https://nixlab.sh/docs/coming-from-nixos.html) and more. [Bringing your data](https://nixlab.sh/docs/importing-data.html).
+
 ## Quick Start
 
 On your computer (Linux or macOS, with or without Nix):
@@ -133,6 +113,8 @@ On your computer (Linux or macOS, with or without Nix):
 curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh
 sh nixlab.sh start
 ```
+
+[Verifying downloads](https://nixlab.sh/docs/getting-started.html#verifying-downloads): a checksum and a build provenance attestation for every release's `nixlab.sh`.
 
 `nixlab start` creates your lab's repo. It asks how your machine will start nixlab's installer:
 
@@ -159,6 +141,21 @@ nixlab install mynode root@192.168.1.20       # the machine booted from nixlab's
 
 Without Nix, `sh nixlab.sh <command>` runs each of these. Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like. [Getting Started](https://nixlab.sh/docs/getting-started.html) walks through both ways.
 
+## Try It
+
+A whole lab as a VM on your own machine, with a short guided tour. No hardware, no GitHub account:
+
+```sh
+curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh
+sh nixlab.sh try
+```
+
+Needs Linux with KVM, or macOS 15+ on an Apple M3 or newer. The same `nixlab.sh` as above ([verifying downloads](https://nixlab.sh/docs/getting-started.html#verifying-downloads)). [What the tour shows](https://nixlab.sh/docs/try.html).
+
+## How It Compares
+
+Next to Docker Compose and Portainer, Umbrel and CasaOS, Clan and colmena, or Talos and cluster-template: what each does best, and where nixlab is weaker (a smaller catalog, Nix's learning curve, no web UI, a younger project). [How it compares](https://nixlab.sh/docs/comparison.html), with a side-by-side table.
+
 ## Documentation
 
 The docs come in two levels.
@@ -173,22 +170,6 @@ The docs come in two levels.
 - [Architecture](https://nixlab.sh/docs/architecture.html)
 - [Settings Reference](https://nixlab.sh/docs/options/)
 - [Customizing](https://nixlab.sh/docs/customizing.html)
-
-## Comparison
-
-| | nixlab | Umbrel | Unraid | TrueNAS | cluster-template |
-|---|---|---|---|---|---|
-| License | 🟢 MIT | 🟡 Noncommercial, source-available | 🔴 Proprietary, paid | 🟢 Open source | 🟢 MIT |
-| Configured through | 🟢 One Nix file, in git | 🟡 Web UI | 🟡 Web UI | 🟡 Web UI | 🟢 A config file, rendered once into your repo |
-| Machines | 🟢 One, or a cluster with HA | 🔴 One | 🔴 One | 🔴 One | 🟢 A cluster |
-| Rebuild a machine | 🟢 One command, the same system every time | 🟡 Reinstall, restore your data | 🟡 Reinstall, restore your settings | 🟡 Reinstall, upload a config backup | 🟢 Re-apply its Talos config |
-| The OS between boots | 🟢 Wiped and rebuilt from config | 🟡 Kept | 🟡 Kept | 🟡 Kept | 🟢 Immutable (Talos) |
-| Updates | 🟢 Each tested alone in VM tests; the safe ones merged when they pass, major versions wait for you | 🟡 Vendor releases | 🟡 Vendor releases | 🟡 Vendor releases | 🟡 Renovate pull requests |
-| Upgrading the platform | 🟢 A pull request per release; patches merge by themselves | 🟢 Over the air | 🟢 Over the air | 🟢 Over the air | 🔴 Merge upstream changes by hand |
-| Moving to new hardware | 🟢 Rebuild from git, then restore data from backups | 🟢 Restore a backup during setup | 🟡 Restore the boot-drive backup, plus a plugin for app data | 🟡 Upload a config backup, then replicate pools | 🟡 Re-apply from git; data only if you set up VolSync |
-| Apps | 🟢 A catalog, one line each; any container, Compose file or Helm chart, one Nix file each | 🟢 App store | 🟢 Community apps, VMs | 🟢 App catalog, VMs | 🟢 Any Helm chart, as YAML |
-
-Want a web UI, an app store or VMs? Umbrel, Unraid and TrueNAS are easier. nixlab is for when you want every machine and app described in git, checked before it deploys, and rebuilt the same way every time.
 
 ## Status
 
@@ -241,3 +222,5 @@ nixlab is developed with substantial help from generative AI (Claude Code), disc
 ## License
 
 [MIT](LICENSE)
+
+nixlab is not affiliated with or endorsed by the NixOS Foundation.

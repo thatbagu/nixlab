@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nixlab</title>
-<meta name="description" content="Your homelab in one Nix file: built, tested and rebuilt the same way every time.">
+<meta name="description" content="Your homelab in one file: built, tested and rebuilt the same way every time.">
 <link rel="icon" href="docs/images/favicon.svg" type="image/svg+xml">
 <script>
 // The saved choice, here or in the docs (mdBook's Light or Navy), before the page draws.
@@ -38,8 +38,8 @@ try {
 <p class="setup">But I just declared it…</p>
 <h1>Here's your homelab, running</h1>
 
-<p class="lead">Your machines and apps in <b>one Nix file</b>. nixlab installs them, gives every app
-<b>HTTPS</b>, <b><a href="docs/choices.html#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server">DNS</a></b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
+<p class="lead"><b>Start with one box</b>, no Kubernetes needed. <b>Grow into a cluster</b> later: your apps and their data come along.
+Your machines and apps live in <b>one file</b>; nixlab gives every app <b>HTTPS</b>, <b><a href="docs/choices.html#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server">DNS</a></b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
 
 <pre><code><span class="c"># vars.nix</span><span class="c">: your whole homelab</span>
 {
@@ -53,6 +53,8 @@ try {
   <span class="c"># your photos, off the cloud</span>
 
   <span class="k">profile</span> = <span class="s">"single"</span>;
+  <span class="k">kubernetes.enable</span> = <span class="l">false</span>;
+  <span class="c"># apps run directly on the box</span>
   <span class="k">nodes.box</span> = {
     <span class="k">hostname</span> = <span class="s">"box"</span>;
     <span class="k">master</span> = <span class="l">true</span>;
@@ -61,12 +63,28 @@ try {
   };
 }</code></pre>
 
-<p class="note">Outgrew one box? Move to <code>profile = "cluster"</code>, add a node, and flip <code>apps.immich.runtime = "kubernetes";</code>: its photos move with it, once <a href="docs/backups.html#per-app-backups">per-app backups to S3</a> are on (<code>backups.apps.enable</code>). <a href="docs/catalog-entries.html#switching-an-app-between-kubernetes-and-native">How switching works</a>.</p>
+<p class="note">Outgrew one box? Move to <code>profile = "cluster"</code>, add a node, and turn on <code>kubernetes.enable = true;</code>: every app moves onto Kubernetes with its data, once <a href="docs/backups.html#per-app-backups">per-app backups to S3</a> are on (<code>backups.apps.enable</code>). <a href="docs/catalog-entries.html#switching-an-app-between-kubernetes-and-native">How switching works</a>.</p>
 
 <div class="actions">
 	<a class="start" href="docs/getting-started.html">Get started</a>
 	<a class="start secondary" href="docs/try.html">Try it in a VM</a>
 </div>
+
+<h2>Two ways to run, one app file</h2>
+<p>Every app is one file, and the same file runs either way: no rewrite when you grow, and switching carries the app's data along.</p>
+<!-- DEMO GIF: an app switching runtime with its data (native -> Kubernetes) goes here, once the recording exists.
+     e.g. <img src="docs/images/<name>.gif" alt="..."> -- don't link it before the file is in the repo. -->
+<div class="cards">
+	<a class="card" href="docs/without-kubernetes.html">
+		<h3>One box, no Kubernetes</h3>
+		<p>A mini PC, an old laptop or a Raspberry Pi 4/5. Apps run directly, as NixOS services or Podman containers behind Caddy: like one <code>docker compose</code> host, with fewer moving parts.</p>
+	</a>
+	<a class="card" href="docs/choosing.html">
+		<h3>A cluster, with Kubernetes</h3>
+		<p>k3s and Argo CD deploy from your repo; Longhorn keeps each app's data on more than one machine, so a dead machine takes no app down for long.</p>
+	</a>
+</div>
+<p><a href="docs/choices.html#kubernetes-or-not">Every difference</a>, checked against the code.</p>
 
 <h2>What you get</h2>
 <div class="cards">
@@ -90,44 +108,34 @@ try {
 		<h3>Lose a machine, lose nothing</h3>
 		<p>One command puts a new machine in a dead one's place. On Kubernetes, its data was already on several machines; natively, it restores from backup.</p>
 	</a>
-	<a class="card" href="docs/choices.html#kubernetes-or-not">
-		<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
-		<h3>One app file, two places to run</h3>
-		<p>The same file runs an app on Kubernetes, or natively on a machine, like <code>docker compose</code> for one box without it. See every difference.</p>
-	</a>
-	<a class="card" href="docs/choosing.html">
-		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>
-		<h3>One Raspberry Pi or a cluster</h3>
-		<p>The same configuration, with or without Kubernetes.</p>
+	<a class="card" href="docs/backups.html#restoring-one-app">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+		<h3>Restore one app, not the whole box</h3>
+		<p>With per-app backups on, each app is backed up on its own, encrypted, to your S3. <code>nixlab restore jellyfin</code> rolls back just that app, and every night each backup repository is checked.</p>
 	</a>
 </div>
 
-<h2>Two ways to run</h2>
-<div class="cards">
-	<a class="card" href="docs/without-kubernetes.html">
-		<h3>One box, no Kubernetes</h3>
-		<p>Apps run directly, as NixOS services or Podman containers behind Caddy: like one <code>docker compose</code> host, with fewer moving parts.</p>
-	</a>
-	<a class="card" href="docs/choosing.html">
-		<h3>A cluster, with Kubernetes</h3>
-		<p>k3s and Argo CD deploy from your repo; Longhorn keeps each app's data on more than one machine.</p>
-	</a>
-</div>
-<p>The same app file runs either way, and switching carries its data along. <a href="docs/choices.html#kubernetes-or-not">Every difference</a>, checked against the code.</p>
-
-<h2 id="try-it">Try it without installing anything</h2>
-<p>A whole lab as a VM on your own machine, with a short guided tour. No hardware, no GitHub account.</p>
-<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
-  <span class="s">https://raw.githubusercontent.com/nixlab-sh/nixlab/main/tools/nixlab.sh</span>
-<span class="p"></span><span class="k">sh</span> nixlab.sh try</code></pre>
-<p class="note">Needs Linux with KVM, or macOS 15+ on an Apple M3 or newer. <a href="docs/getting-started.html#try-it">What the tour shows</a>.</p>
+<h2>Already self-hosting?</h2>
+<p>Coming from Docker Compose, Proxmox or Unraid? Move one app at a time, with your old setup running until you switch. A Compose file runs as is, as one app (<code>nixlab.composeApp</code>), and <code>nixlab import data</code> brings a catalog app's existing data in: from a folder, a Docker volume, an archive or a restic backup.</p>
+<!-- EXTERNAL ROUTES: once "put nixlab in front of what you already run" (routes to services outside nixlab) ships, add that sentence here, linking its docs. Not before: it's planned, not built. -->
+<p class="note"><a href="docs/moving-to-nixlab.html">Moving to nixlab</a>: from <a href="docs/coming-from-docker-compose.html">Docker Compose</a>, <a href="docs/coming-from-proxmox.html">Proxmox</a>, <a href="docs/coming-from-unraid.html">Unraid</a>, <a href="docs/coming-from-nixos.html">your own NixOS flake</a> and more. <a href="docs/importing-data.html">Bringing your data</a>.</p>
 
 <h2>Quick start</h2>
 <p>On Linux or macOS, with or without Nix. <code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick, and installs your first machine.</p>
 <pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
   <span class="s">https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh</span>
 <span class="p"></span><span class="k">sh</span> nixlab.sh start</code></pre>
-<p class="note">Want to rehearse in your own VM first? <a href="docs/getting-started.html#before-you-install">Before you install</a>. Already self-hosting? <a href="docs/moving-to-nixlab.html">Moving to nixlab</a>.</p>
+<p class="note"><a href="docs/getting-started.html#verifying-downloads">Verifying downloads</a>. Want to rehearse in your own VM first? <a href="docs/getting-started.html#before-you-install">Before you install</a>.</p>
+
+<h2 id="try-it">Try it without installing anything</h2>
+<p>A whole lab as a VM on your own machine, with a short guided tour. No hardware, no GitHub account.</p>
+<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
+  <span class="s">https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh</span>
+<span class="p"></span><span class="k">sh</span> nixlab.sh try</code></pre>
+<p class="note">Needs Linux with KVM, or macOS 15+ on an Apple M3 or newer. <a href="docs/getting-started.html#try-it">What the tour shows</a>. <a href="docs/getting-started.html#verifying-downloads">Verifying downloads</a>.</p>
+
+<h2>How it compares</h2>
+<p>Next to Docker Compose and Portainer, Umbrel and CasaOS, Clan and colmena, or Talos and cluster-template: what each does best, and where nixlab is weaker (a smaller catalog, Nix's learning curve, a younger project). Built on NixOS: if you already run your own flake, nixlab is one more input. <a href="docs/comparison.html">How it compares</a>.</p>
 
 <p>nixlab is young (0.x), with one maintainer for now (<a href="about.html">what that means</a>). Every community starts with its first labs: <a href="https://github.com/nixlab-sh/nixlab/discussions">join the discussion</a>, <a href="docs/showcase.html">show your lab</a>, or <a href="docs/catalog-entries.html">add an app</a>.</p>
 

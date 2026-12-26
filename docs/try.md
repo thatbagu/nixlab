@@ -1,9 +1,11 @@
 # Try it
 
 ```
-curl -fsSLO https://raw.githubusercontent.com/nixlab-sh/nixlab/main/tools/nixlab.sh
+curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh
 sh nixlab.sh try
 ```
+
+`nixlab.sh` from the latest release, the same one [Getting Started](./getting-started.md#the-guided-way-nixlab-start) uses: [Verifying downloads](./getting-started.md#verifying-downloads) checks it.
 
 A whole lab, on your own machine, a couple of minutes, nothing installed for real. No hardware, no GitHub account, no disk wipe: it boots nixlab's own demo lab as a VM, with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3, then walks you through a short guided tour.
 
