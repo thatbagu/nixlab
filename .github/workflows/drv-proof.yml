@@ -43,7 +43,7 @@ jobs:
   # take most of an hour to evaluate.
   list:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'pure-move')
-    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       matrix:
@@ -108,7 +108,7 @@ jobs:
 
   drv-proof:
     needs: list
-    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       # Consumed by the explain job's `if:`, so it only runs when there's
@@ -173,7 +173,7 @@ jobs:
   explain:
     needs: [list, drv-proof]
     if: always() && needs.drv-proof.outputs.has-differ == 'true'
-    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
     steps:

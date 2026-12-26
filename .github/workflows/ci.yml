@@ -300,7 +300,7 @@ jobs:
 
   plan:
     needs: changes
-    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -422,7 +422,7 @@ jobs:
     # time): the matrix below falls back to changes' own (unfiltered, in
     # that case) groups whenever plan_merge's output isn't there.
     if: always() && needs.changes.result == 'success'
-    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !startsWith(matrix.group, 'vm-') && matrix.group != 'installer-iso' && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
+    runs-on: ${{ vars.SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && startsWith(matrix.group, 'quick-') && fromJSON('["self-hosted","nixlab"]') || 'ubuntu-latest' }}
     # Purging superseded caches (cache-nix-action, below) deletes them
     # through the API: that takes actions: write.
     permissions:
