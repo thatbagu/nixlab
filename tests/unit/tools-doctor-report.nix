@@ -31,6 +31,15 @@ let
     NIXOS 26.05.20261201.abcdef (Yarara)
     UNIT k3s.service
     Dec 01 00:00:00 tmaster k3s[1]: FATAL: test failure line
+    connecting to https://admin:SuperSecretPass1@db.example.test/path
+    password=hunterFakePw2
+    secret: "s3kr3tFakeValue"
+    Authorization: Bearer fakeBearerTokenValue123456
+    X-Api-Key: fakeApiKeyHeaderValue98765
+    AKIAIOSFODNN7EXAMPLE
+    ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+    sops: ENC[AES256_GCM,data:abcd1234==,iv:ef567890==,tag:1234abcd==,type:str]
     UNIT-END
     OUT
             ;;
@@ -100,6 +109,36 @@ in
           grep -c -- '- NixOS: 26.05.20261201.abcdef (Yarara)' out.txt >/dev/null
           grep -c '#### k3s.service' out.txt >/dev/null
           grep -c 'FATAL: test failure line' out.txt >/dev/null
+        '';
+      }
+      {
+        desc = "an app's own log: every credential shape redacted, none of them survive";
+        succeed = ''
+          ! grep -q SuperSecretPass1 out.txt
+          ! grep -q hunterFakePw2 out.txt
+          ! grep -q s3kr3tFakeValue out.txt
+          ! grep -q fakeBearerTokenValue123456 out.txt
+          ! grep -q fakeApiKeyHeaderValue98765 out.txt
+          ! grep -q AKIAIOSFODNN7EXAMPLE out.txt
+          ! grep -q ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx out.txt
+          ! grep -q eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 out.txt
+        '';
+      }
+      {
+        desc = "...but the line stays useful: the host, the field name, the header name";
+        succeed = ''
+          grep -c 'connecting to https://admin:<redacted>@db.example.test/path' out.txt >/dev/null
+          grep -c '^password=<redacted>$' out.txt >/dev/null
+          grep -c '^secret: "<redacted>"$' out.txt >/dev/null
+          grep -c '^Authorization: Bearer <redacted>$' out.txt >/dev/null
+          grep -c '^X-Api-Key: <redacted>$' out.txt >/dev/null
+        '';
+      }
+      {
+        desc = "a sops ENC[...] value is ciphertext, not a leak: shown as-is, and said so";
+        succeed = ''
+          grep -c 'sops: ENC\[AES256_GCM,data:abcd1234==,iv:ef567890==,tag:1234abcd==,type:str\]' out.txt >/dev/null
+          grep -c 'already encrypted' out.txt >/dev/null
         '';
       }
       {
