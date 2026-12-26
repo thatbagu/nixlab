@@ -85,6 +85,13 @@ let
       ${name} = {
         inherit (imp) images after database;
         versionCommand = imp.version.command;
+        # Same shape as lib/build/versions.nix's importOf: whether images'
+        # first entry is the entry's own pinned image (then it's the
+        # default, unconditionally - Vaultwarden's own alternative,
+        # ghcr.io/dani-garcia/vaultwarden, is the same layout as its pin,
+        # so asking the fixture which it's laid out like would be
+        # genuinely ambiguous).
+        pinned = cat.versionOf name != null;
       };
     }
   );
