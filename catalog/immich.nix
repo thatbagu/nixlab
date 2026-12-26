@@ -127,7 +127,13 @@ let
         -d "$(jq -n --arg e ${lib.escapeShellArg adminEmail} --arg n ${lib.escapeShellArg adminName} --arg p "$(cat ${passwordFile})" '{email:$e,name:$n,password:$p}')")
       if [ "$code" = 201 ]; then
         echo "immich admin: made the account ${adminEmail}"
-      elif [ "$code" = 400 ] && grep -q 'already has an admin' /tmp/immich-admin.json; then
+      # Immich 4 (server/src/services/base.service.ts, requireSetupAvailable,
+      # gated in front of the route itself now: server/src/middleware/
+      # auth.guard.ts's `setup: true`) renamed this message; v3's was "The
+      # server already has an admin" (server/src/services/auth.service.ts).
+      # Still the same underlying state either way (SystemMetadataKey.Setup),
+      # so still HTTP 400 regardless of which admin (or none) the body names.
+      elif [ "$code" = 400 ] && grep -q 'Admin setup is not available' /tmp/immich-admin.json; then
         : # an admin account is there already
       else
         echo "immich admin: its setup didn't take (HTTP $code): $(cat /tmp/immich-admin.json)" >&2
