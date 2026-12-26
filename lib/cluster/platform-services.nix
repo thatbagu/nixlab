@@ -183,7 +183,8 @@
       # modules/vars/derived.nix webUiSpecs.ca: `on = d.layers.certManager
       # && !d.cloudflare;`, `cfg = config.certManager.caPage;` (the "sso"
       # lab variant turns it on: cloudflare.enable = false).
-      switch = "certManager.caPage.enable (only without cloudflare.enable)";
+      switch = "certManager.caPage.enable";
+      switchNote = "Only without cloudflare.enable.";
       namespace = "ca";
       title = "Internal CA";
       description = "Downloads the internal CA's certificate, when it's in use.";
@@ -214,7 +215,8 @@
       off = "no-cloudflare";
       # modules/vars/derived.nix: `d.ddns.enable = d.cloudflare &&
       # config.cloudflare.ddns.enable;`.
-      switch = "cloudflare.enable && cloudflare.ddns.enable";
+      switch = "cloudflare.ddns.enable";
+      switchNote = "Needs cloudflare.enable too.";
       namespace = "dns";
       title = "Dynamic DNS";
       description = "Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint.";

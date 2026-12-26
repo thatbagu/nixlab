@@ -10,10 +10,11 @@
 # "core", a swappable provider of a core service or a fixed platform service:
 # every lab runs some of these), category, description, homepage, guide and
 # settings (docs pages, or null), icon (or null: its initial instead), and
-# either enable (an app's vars.nix line) and runtimes, or choice (a core
-# entry's: the setting and its alternatives, or the switch that turns it on).
+# enable (the vars.nix line: an app's enable line, or the setting that picks
+# or turns on a core entry), runtimes (apps), and for core entries
+# alternatives (the other choices for that setting) and note (a condition).
 # The page's filters (FACETS below) are some of these fields. Core entries
-# come first ("Built in"): what a lab already runs, before what you'd add.
+# come last ("Built in"), after the apps you'd add.
 import html
 import json
 import re
@@ -67,7 +68,13 @@ def card(a):
     # service) shows how it's chosen instead of an enable line, and has no
     # runtimes of its own (it isn't an app you turn on).
     runtimes = "".join(f'<span class="runtime">{e(r)}</span>' for r in rts)
-    code = f"<pre><code>{enable(a['enable'])}</code></pre>" if a.get("kind") != "core" else f'<p class="app-choice">{e(a["choice"])}</p>'
+    code = f"<pre><code>{enable(a['enable'])}</code></pre>"
+    # A core entry's other choices for the same setting, and any condition
+    # on it, under its line.
+    if a.get("alternatives"):
+        code += f'<p class="app-choice">Alternatives: {e(", ".join(a["alternatives"]))}.</p>'
+    if a.get("note"):
+        code += f'<p class="app-choice">{e(a["note"])}</p>'
     return (
         f'\t<article class="app"{facets} data-search="{e(words)}">\n'
         f'\t\t<div class="app-head">{icon}<div><h3>{e(title)}</h3>'
@@ -81,18 +88,18 @@ def card(a):
     )
 
 
-# Built in (nixlab's own core: a card per provider or platform service)
-# first, then the App Catalog (apps.<name>.enable = true;): what a lab
-# already runs, before what you'd add. The Kind facet still filters either
+# The App Catalog (apps.<name>.enable = true;) first, then Built in
+# (nixlab's own core: a card per provider or platform service): what you'd
+# add, then what a lab already runs. The Kind facet still filters either
 # group's cards on their own.
 core = [a for a in apps if a.get("kind") == "core"]
 rest = [a for a in apps if a.get("kind") != "core"]
 out = [f"<div class=\"apps\" data-facets='{e(json.dumps(FACETS))}'>"]
-if core:
-    out.append('\t<h2 class="apps-kind">Built in</h2>')
-    out.extend(card(a) for a in core)
 if rest:
     out.append('\t<h2 class="apps-kind">App Catalog</h2>')
     out.extend(card(a) for a in rest)
+if core:
+    out.append('\t<h2 class="apps-kind">Built in</h2>')
+    out.extend(card(a) for a in core)
 out.append("</div>")
 print("\n".join(out))
