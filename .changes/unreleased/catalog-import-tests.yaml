@@ -1,0 +1,16 @@
+kind: Under the hood
+body: |-
+  **The catalog import contract's generated VM test now runs for every
+  entry with data to import** (`tests/generate/catalog-import.nix`,
+  `tests/vm/`): Forgejo, Jellyfin, Uptime Kuma, Audiobookshelf, Home
+  Assistant, Nextcloud and Immich join Vaultwarden's and Navidrome's
+  (`catalog-import-contract.yaml`'s follow-up, PLAN.md Phase M1b). Each
+  lays a fixture out at its own recognized image's path, imports it into
+  its native volume, and starts the app on it: for Nextcloud and Immich,
+  their files only (their PostgreSQL stays in a volume of its own, carried
+  its own way, `meta.dbRestore`). Signal Proxy and Telegram Proxy have no
+  volumes at all, so neither gets one. The generator now also sizes its
+  VM's memory and cores from an entry's own `tests.resources` (the same
+  convention `tests/generate/catalog.nix`'s own bucketing reads), instead
+  of a flat default, so Nextcloud's, Immich's and Home Assistant's own
+  heavier VM comes up without widening a timeout.

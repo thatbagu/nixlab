@@ -239,12 +239,20 @@ in
   vm-catalog-home-assistant = callTest ./catalog-home-assistant.nix { };
   # The catalog import contract (tests/generate/catalog-import.nix): a
   # fixture laid out at a recognized image's own path, imported into the
-  # entry's own native volume, then it started on it. Two of today's
-  # eleven entries, to keep CI light for now (PLAN.md Phase M1b lists the
-  # rest as a follow-up): Vaultwarden (with a database) and Navidrome
-  # (without).
+  # entry's own native volume, then it started on it. Every entry with a
+  # NixOS form and one volume worth proving this way gets one (PLAN.md
+  # Phase M1b); Nextcloud's and Immich's PostgreSQL stays untouched, in a
+  # volume of its own (their own files above). Signal Proxy and Telegram
+  # Proxy have no volumes at all: nothing to import, so neither gets one.
   vm-catalog-import-vaultwarden = callTest ./catalog-import-vaultwarden.nix { };
   vm-catalog-import-navidrome = callTest ./catalog-import-navidrome.nix { };
+  vm-catalog-import-forgejo = callTest ./catalog-import-forgejo.nix { };
+  vm-catalog-import-jellyfin = callTest ./catalog-import-jellyfin.nix { };
+  vm-catalog-import-uptime-kuma = callTest ./catalog-import-uptime-kuma.nix { };
+  vm-catalog-import-audiobookshelf = callTest ./catalog-import-audiobookshelf.nix { };
+  vm-catalog-import-home-assistant = callTest ./catalog-import-home-assistant.nix { };
+  vm-catalog-import-nextcloud = callTest ./catalog-import-nextcloud.nix { };
+  vm-catalog-import-immich = callTest ./catalog-import-immich.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks

@@ -7,11 +7,16 @@
 # default) really is where its data lives. One machine, native only (no
 # Kubernetes, no gateway: the app's own port, straight on localhost).
 #
-# Implemented here for any entry with a NixOS form and exactly one volume;
-# tests/vm/ instantiates it for two of today's eleven (Vaultwarden, with a
-# database; Navidrome, without) to keep CI light for now - PLAN.md Phase
-# M1b lists the rest (Forgejo, Jellyfin, Nextcloud, Uptime Kuma, Immich,
-# Home Assistant, Audiobookshelf) as a follow-up.
+# Implemented here for any entry with a NixOS form and exactly one volume
+# worth proving this way (an entry with more than one, e.g. Nextcloud's and
+# Immich's own PostgreSQL alongside their files: that one, its database
+# carried its own way, meta.dbRestore - docs/catalog-entries-writing.md).
+# tests/vm/ instantiates it for every entry whose own import recognizes
+# more than just its pinned image, or whose default mapping was never
+# proven either (PLAN.md Phase M1b): Vaultwarden, Navidrome, Forgejo,
+# Jellyfin, Nextcloud, Uptime Kuma, Immich, Home Assistant, Audiobookshelf.
+# Signal Proxy and Telegram Proxy have no volumes of their own (nothing to
+# import), so neither gets one.
 {
   lib,
   pkgs,
@@ -32,6 +37,14 @@
   # not a file this test invents): proves the same data, not just a file
   # of the same name, came across the import.
   marker,
+  # false when the app itself rewrites the marker's own content at every
+  # start (e.g. Immich's own mount-check files, Audiobookshelf's database,
+  # ANALYZE'd fresh each time: found in CI, a real byte-for-byte difference
+  # with nothing to do with the import), so its hash before and after
+  # can't be compared: only that it's still there, not empty, and the
+  # entry's own `check` (below), which must do the real proving instead.
+  # true (the default): both its presence and its exact hash.
+  hashStable ? true,
   # Shell, run once the app answers the second time (after the import),
   # given { base; native; }: base the app's own "http://127.0.0.1:<port>",
   # native the volume's native path. Must fail unless the import really
@@ -71,12 +84,32 @@ let
     };
     replace.nodes.tmaster = soloMaster "192.168.1.1";
   };
+  # tests/generate/catalog.nix's own convention (tests.resources): an
+  # entry that needs more than a plain container's own share to come up
+  # (PostgreSQL and a Python-heavy startup among them, not this generator's
+  # own concern) says so there already, read here instead of guessed at or
+  # raised through a longer timeout. This test runs alone (no bucket to
+  # pack into): its own declared need, or this generator's own defaults
+  # (2048Mi, 2 cores - what every entry without one already got).
+  resources = entry.tests.resources or { };
+  memory = resources.memoryMi or 2048;
+  cores = resources.cores or 2;
+  # Its /persist (not the root disk, nor this generator's own concern to
+  # size past a floor): vmNode's own default (2048Mi) left Jellyfin's own
+  # preflight (it refuses to start under 2GiB free on its data directory's
+  # own filesystem) with nothing to spare once the rest of /persist's own
+  # use is on it too (found in CI). 4096Mi for every entry; a heavier one
+  # (its own extra services, e.g. Nextcloud's and Immich's PostgreSQL,
+  # alongside their own data) gets more still, the same floor the
+  # hand-written VM tests for these entries already use (tests/vm/catalog-
+  # immich.nix, catalog-home-assistant.nix).
+  persist = if resources ? memoryMi then 8192 else 4096;
 in
 mkVmTest {
   name = "nixlab-catalog-import-${name}";
   inherit lab;
   node = {
-    imports = [ (vmNode lab "tmaster" { cores = 2; }) ];
+    imports = [ (vmNode lab "tmaster" { inherit cores memory persist; }) ];
     environment.systemPackages = [ pkgs.curl ];
   };
   subtests = [
@@ -102,12 +135,19 @@ mkVmTest {
       steps = [
         {
           desc = "stopped (settled, a database's WAL checkpointed), its data laid out where ${pinned.ref} keeps it";
+          # ${fixture} is made first, a real directory: its native path may
+          # itself be a symlink (a DynamicUser's own StateDirectory, /var/
+          # lib/<name> -> private/<name>, relative); copying that straight
+          # (cp -a native fixture, native a symlink argument) copies the
+          # symlink itself, not what it points to - harmless here, but
+          # broken once it's somewhere else (its own relative target no
+          # longer resolves). ${native}/. forces through it either way.
           succeed = ''
             systemctl stop ${unit}
             md5sum ${native}/${marker} | cut -d' ' -f1 > /tmp/nixlab-import-hash-before
             stat -c %u:%g ${native} > /tmp/nixlab-import-owner
-            mkdir -p "$(dirname ${fixture})"
-            cp -a ${native} ${fixture}
+            mkdir -p ${fixture}
+            cp -a ${native}/. ${fixture}/
           '';
         }
         {
@@ -132,7 +172,11 @@ mkVmTest {
         }
         {
           desc = "the same data, not a fresh one's";
-          succeed = "[ \"$(md5sum ${native}/${marker} | cut -d' ' -f1)\" = \"$(cat /tmp/nixlab-import-hash-before)\" ]";
+          succeed =
+            if hashStable then
+              "[ \"$(md5sum ${native}/${marker} | cut -d' ' -f1)\" = \"$(cat /tmp/nixlab-import-hash-before)\" ]"
+            else
+              "[ -s ${native}/${marker} ]";
         }
         {
           desc = "its own check";

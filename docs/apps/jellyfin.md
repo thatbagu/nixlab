@@ -51,5 +51,7 @@ nixlab recognizes these images' own layout:
 |---|---|---|
 | `docker.io/jellyfin/jellyfin` | `cache` | `/cache` |
 | `docker.io/jellyfin/jellyfin` | `var-lib-jellyfin` | `/config` |
-| `lscr.io/linuxserver/jellyfin` | `var-lib-jellyfin` | `/config` |
-| `ghcr.io/hotio/jellyfin` | `var-lib-jellyfin` | `/config` |
+| `lscr.io/linuxserver/jellyfin` | `cache` | `/config/cache` |
+| `lscr.io/linuxserver/jellyfin` | `var-lib-jellyfin` | `/config/data` |
+| `ghcr.io/hotio/jellyfin` | `cache` | `/config/cache` |
+| `ghcr.io/hotio/jellyfin` | `var-lib-jellyfin` | `/config/data` |
