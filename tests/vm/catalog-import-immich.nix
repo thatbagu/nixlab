@@ -31,12 +31,15 @@
     name = "immich";
     volume = "var-lib-immich";
     # Its own marker, written under its library root's own "upload"
-    # folder at every start (the same file catalog/immich.nix's own
-    # comment on owner.kubernetes mentions: Immich writes one under each
-    # of its core folders - upload, library, thumbs, encoded-video,
-    # profile, backups - to prove each is still writable, "Failed to read
-    # (.../.immich): EACCES" otherwise).
+    # folder (the same file catalog/immich.nix's own comment on
+    # owner.kubernetes mentions: Immich writes one under each of its core
+    # folders - upload, library, thumbs, encoded-video, profile, backups -
+    # to prove each is still writable, "Failed to read (.../.immich):
+    # EACCES" otherwise). Rewritten with fresh content at every start
+    # (found in CI): only its own check below, not its hash, proves the
+    # same install came across.
     marker = "upload/.immich";
+    hashStable = false;
     # Its admin account (made once, at its first start) is still there:
     # a second sign-up refuses, rather than making a fresh one.
     check =

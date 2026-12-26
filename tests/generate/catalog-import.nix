@@ -37,6 +37,14 @@
   # not a file this test invents): proves the same data, not just a file
   # of the same name, came across the import.
   marker,
+  # false when the app itself rewrites the marker's own content at every
+  # start (e.g. Immich's own mount-check files, Audiobookshelf's database,
+  # ANALYZE'd fresh each time: found in CI, a real byte-for-byte difference
+  # with nothing to do with the import), so its hash before and after
+  # can't be compared: only that it's still there, not empty, and the
+  # entry's own `check` (below), which must do the real proving instead.
+  # true (the default): both its presence and its exact hash.
+  hashStable ? true,
   # Shell, run once the app answers the second time (after the import),
   # given { base; native; }: base the app's own "http://127.0.0.1:<port>",
   # native the volume's native path. Must fail unless the import really
@@ -164,7 +172,11 @@ mkVmTest {
         }
         {
           desc = "the same data, not a fresh one's";
-          succeed = "[ \"$(md5sum ${native}/${marker} | cut -d' ' -f1)\" = \"$(cat /tmp/nixlab-import-hash-before)\" ]";
+          succeed =
+            if hashStable then
+              "[ \"$(md5sum ${native}/${marker} | cut -d' ' -f1)\" = \"$(cat /tmp/nixlab-import-hash-before)\" ]"
+            else
+              "[ -s ${native}/${marker} ]";
         }
         {
           desc = "its own check";
