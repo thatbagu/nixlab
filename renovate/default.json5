@@ -3,10 +3,12 @@
 //   { extends: ["github>nixlab-sh/nixlab//renovate/default.json5"] }
 // Renovate opens one pull request per app (the groups `nix run .#fix` writes
 // into the repo's renovate.json5: an app's chart, the chart's images and its
-// own images together); CI tests it. Digests, patches and minor versions
-// merge by themselves once CI passes; new major versions and new image tags
-// wait for you, in pull requests of their own. Run by
-// .github/workflows/renovate.yml, followed by renovate-fix.yml (the hashes).
+// own images together); CI tests it. Helm chart patches and minor versions
+// merge by themselves once CI passes; new major versions, new image tags and
+// new image digests wait for you, in pull requests of their own (a lab can
+// let its own image digests merge by themselves again; see the packageRule
+// below). Run by .github/workflows/renovate.yml, followed by
+// renovate-fix.yml (the hashes).
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", ":dependencyDashboard"],
@@ -160,6 +162,24 @@
       matchDatasources: ["docker"],
       matchUpdateTypes: ["patch", "minor"],
       automerge: false,
+    },
+    {
+      // A new image digest waits for you too, for now: it's pinned by
+      // its hash, which stops a tag from silently changing under you,
+      // but nixlab doesn't check who built it yet (no cosign signature
+      // check: see "Checked updates" in docs/roadmap.md). Until then a
+      // compromised upstream publishing a bad image under the same tag
+      // would otherwise merge itself once CI passes. This returns to
+      // automerge once that check lands. A Helm chart's own version
+      // (matched above) and a GitHub Actions digest (SHA-verified by
+      // GitHub itself, and not a container image) aren't docker and
+      // keep merging by themselves. A lab can opt back in for its own
+      // images: add to its renovate.json5's packageRules
+      // { matchDatasources: ["docker"], matchUpdateTypes: ["digest", "pinDigest"], automerge: true }.
+      matchDatasources: ["docker"],
+      matchUpdateTypes: ["digest", "pinDigest"],
+      automerge: false,
+      labels: ["image-digest"],
     },
   ],
 }

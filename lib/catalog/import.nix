@@ -17,8 +17,11 @@
 #   import.database      "sqlite" (a plain file in the volume, carried with
 #                        it, needing no load step of its own) or "postgres"
 #                        (a server database: also needs meta.dbRestore, its
-#                        existing load path - importErrors checks it); left
-#                        out: no database (its data is files only).
+#                        existing load path, with a dumpFile (the exact name
+#                        it loads from: --db-dump is copied there, whatever
+#                        the given file was itself called) - importErrors
+#                        checks both); left out: no database (its data is
+#                        files only).
 #   import.after          a hook, same shape as a handover hook
 #                        (modules/apps/handover's hooksOn: a string, or
 #                        { native; kubernetes; }), run once imported data is
@@ -137,5 +140,13 @@ rec {
     ) "${where}.database is \"sqlite\" or \"postgres\", not ${builtins.toJSON engine}"
     ++
       lib.optional (engine == "postgres" && (entry.meta.dbRestore or null) == null)
-        "${where}.database = \"postgres\" needs meta.dbRestore (its existing load path): docs/catalog-entries-writing.md";
+        "${where}.database = \"postgres\" needs meta.dbRestore (its existing load path): docs/catalog-entries-writing.md"
+    ++
+      lib.optional
+        (
+          engine == "postgres"
+          && (entry.meta.dbRestore or null) != null
+          && !(builtins.isString (entry.meta.dbRestore.dumpFile or null))
+        )
+        "${where}.database = \"postgres\" needs meta.dbRestore.dumpFile (the exact file name its load path expects, for nixlab import data to copy --db-dump to): docs/catalog-entries-writing.md";
 }

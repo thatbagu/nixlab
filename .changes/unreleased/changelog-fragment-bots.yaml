@@ -1,6 +1,0 @@
-kind: Under the hood
-body: |-
-  **The changelog-fragment check skips Renovate's and the Release workflow's
-  pull requests:** a dependency bump carries no fragment of its own, and a
-  release pull request batches the fragments away, so the check failed on
-  every one of them.

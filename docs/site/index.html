@@ -41,30 +41,41 @@ try {
 <p class="lead">Your machines and apps in <b>one Nix file</b>. nixlab installs them, gives every app
 <b>HTTPS</b>, <b><a href="docs/choices.html#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server">DNS</a></b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
 
-<pre><code><span class="c"># vars.nix</span>
+<div class="hero-example">
+<pre><code><span class="c"># vars.nix</span><span class="c">: your whole homelab</span>
 {
   <span class="k">domain</span> = <span class="s">"home.example.com"</span>;
-  <span class="k">profile</span> = <span class="s">"single"</span>;
 
+  <span class="k">apps.jellyfin.enable</span> = <span class="l">true</span>;
+  <span class="c"># stream your library</span>
+  <span class="k">apps.vaultwarden.enable</span> = <span class="l">true</span>;
+  <span class="c"># your passwords, off the cloud</span>
+  <span class="k">apps.immich.enable</span> = <span class="l">true</span>;
+  <span class="c"># your photos, off the cloud</span>
+
+  <span class="k">profile</span> = <span class="s">"single"</span>;
   <span class="k">nodes.box</span> = {
     <span class="k">hostname</span> = <span class="s">"box"</span>;
     <span class="k">master</span> = <span class="l">true</span>;
     <span class="k">address</span> = <span class="s">"192.168.1.20"</span>;
     <span class="k">disk</span> = <span class="s">"/dev/nvme0n1"</span>;
   };
-
-  <span class="k">apps.jellyfin.enable</span> = <span class="l">true</span>;
-  <span class="k">apps.vaultwarden.enable</span> = <span class="l">true</span>;
-  <span class="k">apps.immich.enable</span> = <span class="l">true</span>;
-  <span class="c"># HTTPS, DNS and backups included</span>
-
-  <span class="k">sso.provider</span> = <span class="s">"authelia"</span>;
-  <span class="c"># one login for every app</span>
 }</code></pre>
+<div class="browser">
+	<div class="browser-bar"><span></span><span></span><span></span></div>
+	<ul class="browser-list">
+		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>https://jellyfin.home.example.com</li>
+		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>https://vaultwarden.home.example.com</li>
+		<li><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>https://immich.home.example.com</li>
+	</ul>
+</div>
+</div>
+
+<p class="note">Outgrew one box? Move to <code>profile = "cluster"</code>, add a node, and flip <code>apps.immich.runtime = "kubernetes";</code>: its photos move with it, once <a href="docs/backups.html#per-app-backups">per-app backups to S3</a> are on (<code>backups.apps.enable</code>). <a href="docs/catalog-entries.html#switching-an-app-between-kubernetes-and-native">How switching works</a>.</p>
 
 <div class="actions">
 	<a class="start" href="docs/getting-started.html">Get started</a>
-	<a class="start secondary" href="#try-it">Try it in a VM</a>
+	<a class="start secondary" href="docs/try.html">Try it in a VM</a>
 </div>
 
 <h2>What you get</h2>
@@ -82,7 +93,7 @@ try {
 	<a class="card" href="docs/updates-basics.html">
 		<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg>
 		<h3>Updates, tested one by one</h3>
-		<p>Each is tested alone. Fixes merge by themselves; new versions wait for you to merge them.</p>
+		<p>Each is tested alone. Chart fixes merge by themselves; new image digests and versions wait for your review.</p>
 	</a>
 	<a class="card" href="docs/adding-nodes.html#replacing-a-node-with-another-machine">
 		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>

@@ -10,7 +10,7 @@ nixlab is a [flake](./glossary.md#flake) you *use*, not a repository you copy. Y
 
 ```nix
 {
-  inputs.nixlab.url = "github:nixlab-sh/nixlab/v0.40.0";
+  inputs.nixlab.url = "github:nixlab-sh/nixlab/v0.41.0";
   outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 }
 ```
@@ -29,31 +29,35 @@ On every machine, nixlab owns the operating system's base and the platform on to
 
 nixlab's gateway serves every app on ports 80 and 443, so a second reverse proxy of your own can't run next to it. What you can do instead:
 
-- **Without Kubernetes, nixlab's gateway is Caddy.** Add your own sites to it from a module in `extraNixosModules`; they merge with nixlab's. Ten or more is no harder than one:
-
-  ```nix
-  # ./modules/my-sites.nix
-  { lib, ... }:
-  let
-    sites = {
-      "grafana.old.example.com" = 3000;
-      "paperless.old.example.com" = 8000;
-      "jellyfin.old.example.com" = 8096;
-      # ...
-    };
-  in
-  {
-    services.caddy.virtualHosts = lib.mapAttrs (_: port: {
-      extraConfig = "reverse_proxy 127.0.0.1:${toString port}";
-    }) sites;
-  }
-  ```
-
-  A whole existing Caddyfile can go in as is with `services.caddy.extraConfig = builtins.readFile ./Caddyfile;`, as long as its sites don't clash with nixlab's. Change one of nixlab's own settings with `lib.mkForce`.
+- **Without Kubernetes, nixlab's gateway is Caddy.** Add your own sites to it from a module in `extraNixosModules`; they merge with nixlab's (below: ten or more at once).
 - **On Kubernetes, the gateway is Traefik** (or Cilium's). Tune Traefik through `overrides.traefik.values` in `vars.nix`.
 - **Better, for services you'd like nixlab to manage:** turn them into apps ([Apps in Depth](./app-modules.md)). They then get the gateway, certificates, single sign-on and backups like everything else.
 
 Replacing nixlab's gateway with your own isn't supported: app routing, certificates and the login all depend on it. See [Customizing nixlab](./customizing.md) for every way to change things without forking.
+
+### Ten or more vhosts at once
+
+Without Kubernetes, adding many existing sites to Caddy is no harder than one:
+
+```nix
+# ./modules/my-sites.nix
+{ lib, ... }:
+let
+  sites = {
+    "grafana.old.example.com" = 3000;
+    "paperless.old.example.com" = 8000;
+    "jellyfin.old.example.com" = 8096;
+    # ...
+  };
+in
+{
+  services.caddy.virtualHosts = lib.mapAttrs (_: port: {
+    extraConfig = "reverse_proxy 127.0.0.1:${toString port}";
+  }) sites;
+}
+```
+
+A whole existing Caddyfile can go in as is with `services.caddy.extraConfig = builtins.readFile ./Caddyfile;`, as long as its sites don't clash with nixlab's. Change one of nixlab's own settings with `lib.mkForce`.
 
 ## What stays yours
 

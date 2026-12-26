@@ -1,7 +1,0 @@
-kind: Under the hood
-body: |-
-  **A pull request's changie fragment no longer runs the whole VM suite:**
-  `.changes/` counts as non-code, like `docs/`, both for skipping the VM
-  tests on a docs-only pull request and for narrowing them on a code one.
-  Since changie landed, every pull request's fragment (in no test's sources)
-  had made CI run all ~75 VM jobs, even for a two-file website change.

@@ -4,6 +4,7 @@
 
 - [Choose Your Setup](./choosing.md)
 - [Getting Started](./getting-started.md)
+  - [Try it](./try.md)
   - [One Machine](./single-node.md)
   - [Without Kubernetes](./without-kubernetes.md)
 - [How It Works](./how-it-works.md)
@@ -52,16 +53,16 @@
 
 # Moving to nixlab
 
-- [Moving to nixlab](./moving-to-nixlab.md)
-  - [Coming From Your Own Flake](./coming-from-nixos.md)
-  - [Coming From Docker Compose](./coming-from-docker-compose.md)
-  - [Coming From Unraid](./coming-from-unraid.md)
-  - [Coming From TrueNAS SCALE](./coming-from-truenas.md)
-  - [Coming From App Platforms](./coming-from-app-platforms.md)
-  - [Coming From Proxmox](./coming-from-proxmox.md)
-  - [Coming From Kubernetes](./coming-from-kubernetes.md)
-  - [Coming From Synology](./coming-from-synology.md)
-  - [Bringing Your Data](./importing-data.md)
+- [Overview](./moving-to-nixlab.md)
+- [Coming From Your Own Flake](./coming-from-nixos.md)
+- [Coming From Docker Compose](./coming-from-docker-compose.md)
+- [Coming From Unraid](./coming-from-unraid.md)
+- [Coming From TrueNAS SCALE](./coming-from-truenas.md)
+- [Coming From App Platforms](./coming-from-app-platforms.md)
+- [Coming From Proxmox](./coming-from-proxmox.md)
+- [Coming From Kubernetes](./coming-from-kubernetes.md)
+- [Coming From Synology](./coming-from-synology.md)
+- [Bringing Your Data](./importing-data.md)
 
 # Advanced
 
